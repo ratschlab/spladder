@@ -72,7 +72,7 @@ def count_graph_coverage(genes, fn_bam=None, options=None, fn_out=None):
                    os.path.exists(re.sub(r'\.[bB][aA][mM]|\.[cC][rR][aA][mM]$', '', fn_bam[f]) + '.hdf5')):
                     ### make sure that we query the right contig from cache
                     assert(gg.chr == contig)
-                    (tracks, intron_list) = add_reads_from_sparse_bam(gg, fn_bam[f], contig, options.confidence, types=['exon_track','intron_list'], filter=None, cache=bam_cache, unstranded=True)
+                    (tracks, intron_list) = add_reads_from_sparse_bam(gg, fn_bam[f], contig, options.confidence, types=['exon_track','intron_list'], filter=None, cache=bam_cache, like_bam=True)
                 else:
                     ### add RNA-seq evidence to the gene structure
                     (tracks, intron_list) = add_reads_from_bam(gg, fn_bam[f], ['exon_track','intron_list'], None, options.var_aware, options.primary_only, mm_tag=options.mm_tag, cram_ref=options.ref_genome);
