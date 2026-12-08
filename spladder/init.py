@@ -488,9 +488,10 @@ def check_annotation(options, genes):
         rm_ids = []
         for i, g in enumerate(genes):
             for t in range(len(g.exons)):
-                for e in range(g.exons[t].shape[0] - 1):
-                    if np.any(g.exons[t][e+1:, 0] < g.exons[t][e, 1]):
-                        rm_ids.append(g.name)
+                ### exons can be listed in any order (GENCODE: descending on the minus strand)
+                exons = g.exons[t][np.argsort(g.exons[t][:, 0], kind='stable'), :]
+                if np.any(exons[1:, 0] < exons[:-1, 1]):
+                    rm_ids.append(g.name)
         if len(rm_ids) > 0:
             rm_ids = np.unique(rm_ids)
             print('WARNING: removing %i genes from given annotation that have at least one transcript with overlapping exons.' % rm_ids.shape[0], file=sys.stderr)
