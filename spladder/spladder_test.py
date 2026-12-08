@@ -191,11 +191,10 @@ def fit_dispersion(counts, disp_raw, disp_conv, sf, options, dmatrix1, event_typ
     lowerBound = np.percentile(np.unique(disp_raw[index]), 1)
     upperBound = np.percentile(np.unique(disp_raw[index]), 99)
 
-    ### replace NaN with lower bound (will be ignored)
-    disp_raw[np.isnan(disp_raw)] = lowerBound
-
-    idx = np.where((disp_raw > lowerBound) & (disp_raw < upperBound))[0]
-    #disp_raw[sp.isnan(disp_raw)] = -1
+    ### events without a raw estimate (NaN, filtered) are not used for the fit
+    ### and keep NaN, so that they are skipped in the subsequent steps
+    with np.errstate(invalid='ignore'):
+        idx = np.where((disp_raw > lowerBound) & (disp_raw < upperBound))[0]
 
     matrix = np.ones((idx.shape[0], 2), dtype='float')
     matrix[:, 0] /= mean_count[idx].ravel()
