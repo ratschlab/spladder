@@ -14,6 +14,7 @@ from scipy.special import polygamma
 from scipy.stats import chi2,nbinom,scoreatpercentile
 import numpy.random as npr
 import hashlib
+import glob
 
 from .alt_splice import quantify
 from .count import get_size_factors
@@ -572,11 +573,6 @@ def spladder_test(options):
     options = settings.parse_args(options, identity='test')
     options.use_exon_counts = False
 
-    ### make sure spladder has been run in the correct mode
-    if not os.path.exists(os.path.join(options.outdir, 'spladder', 'genes_graph_conf%i.merge_graphs.pickle' % options.confidence)):
-        sys.stderr.write('\nERROR: Testing mode can only be run on SplAdder outputs generated using the default merging strategy: --merge-strat merge_graphs\n\n')
-        sys.exit(1)
-
     non_alt_tag = ''
     if options.non_alt_norm:
         non_alt_tag = '.non_alt'
@@ -603,6 +599,17 @@ def spladder_test(options):
     options.fname_genes = os.path.join(options.outdir, 'spladder', 'genes_graph_conf%i.%s%s.pickle' % (options.confidence, options.merge, val_tag))
     options.fname_count_in = os.path.join(options.outdir, 'spladder', 'genes_graph_conf%i.%s%s.count.hdf5' % (options.confidence, options.merge, val_tag))
     options.fname_exp_hdf5 = os.path.join(options.outdir, 'spladder', 'genes_graph_conf%i.%s%s.gene_exp.hdf5' % (options.confidence, options.merge, val_tag))
+
+    ### make sure spladder build has been run with matching settings
+    if not os.path.exists(options.fname_exp_hdf5):
+        found = sorted(glob.glob(os.path.join(options.outdir, 'spladder', 'genes_graph_conf*.gene_exp.hdf5')))
+        sys.stderr.write('\nERROR: Could not find the gene expression file %s\n' % options.fname_exp_hdf5)
+        sys.stderr.write('Its name follows from --confidence (%i), --merge-strat (%s) and --validate-sg (%s), which must match the settings of spladder build.\n' % (options.confidence, options.merge, 'on' if options.validate_sg else 'off'))
+        if len(found) > 0:
+            sys.stderr.write('Files found in %s:\n  %s\n\n' % (os.path.join(options.outdir, 'spladder'), '\n  '.join([os.path.basename(x) for x in found])))
+        else:
+            sys.stderr.write('No gene expression files were found in %s. Please run spladder build with this output directory first.\n\n' % os.path.join(options.outdir, 'spladder'))
+        sys.exit(1)
 
     condition_samples = np.r_[np.array(options.conditionA), np.array(options.conditionB)]
     if options.verbose:
@@ -650,6 +657,9 @@ def spladder_test(options):
         options.fname_events = os.path.join(options.outdir, 'merge_graphs_%s_C%i.pickle' % (event_type, options.confidence))
 
         ### check whether we have any events at all
+        if not os.path.exists(options.fname_event_counts):
+            print('SKIPPING: no %s event counts found (%s); run spladder build with --event-types including %s\n' % (event_type, options.fname_event_counts, event_type), file=sys.stderr)
+            continue
         with h5py.File(options.fname_event_counts, 'r') as IN:
             if not 'conf_idx' in IN:
                 print('SKIPPING: no events of type %s available for testing in file %s\n' % (event_type, options.fname_event_counts), file=sys.stderr)
