@@ -275,14 +275,14 @@ def write_events_tcga(fn_out, samples, events, fn_counts, event_idx=None):
                     confirmation = counts[j, 4] + counts[j, 5] + counts[j, 6]
                 elif events[i].event_type == 'mult_exon_skip':
                     num = counts[j, 4] + counts[j, 7] + counts[j, 5]
-                    denom = counts[j, 4] + counts[j, 7] + counts[j, 5] + ((2 + counts[j, 8]) * counts[j, 6]) 
+                    denom = counts[j, 4] + counts[j, 7] + counts[j, 5] + ((counts[j, 8] + 1) * counts[j, 6])
                     confirmation = counts[j, 4] + counts[j, 7] + counts[j, 5] + counts[j, 6]
                 elif events[i].event_type == 'intron_retention':
-                    num = counts[j, 4]
-                    denom = 1
-                    confirmation = num
+                    num = counts[j, 2] # intron cov
+                    denom = counts[j, 2] + counts[j, 4] # intron cov + intron conf
+                    confirmation = denom
                 elif events[i].event_type == 'mutex_exons':
-                    num = counts[j, 5] + counts[j, 6]
+                    num = counts[j, 6] + counts[j, 8] # e1e3_conf + e3e4_conf (isoform 2)
                     denom = counts[j, 5] + counts[j, 6] + counts[j, 7] + counts[j, 8]
                     confirmation = denom
                 else:
