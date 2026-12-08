@@ -27,7 +27,11 @@ def _prepare_count_hdf5(options, OUT, event_features, sample_idx=None):
             (genes, inserted) = pickle.load(open('%s/spladder/genes_graph_conf%i.%s%s.pickle' % (options.outdir, options.confidence, options.merge, validate_tag), 'rb'))
 
     ### write sample and gene indices to hdf5
-    OUT.create_dataset(name='samples', data=codeUTF8(options.samples))
+    if sample_idx is not None:
+        samples = options.samples[[sample_idx]]
+    else:
+        samples = options.samples
+    OUT.create_dataset(name='samples', data=codeUTF8(samples))
     OUT['strains'] = h5py.SoftLink('/samples')
     OUT.create_dataset(name='event_features', data=codeUTF8(np.array(event_features, dtype='str')))
     OUT.create_dataset(name='gene_names', data=codeUTF8(np.array([x.name for x in genes], dtype='str')))
@@ -153,7 +157,7 @@ def analyze_events(event_type, bam_fnames, options, sample_idx=None):
         if os.path.exists(fn_out_txt):
             print('%s already exists' % fn_out_txt)
         else:
-            write_events_txt(fn_out_txt, options.samples, events_all, fn_out_count)
+            write_events_txt(fn_out_txt, options.samples if sample_idx is None else options.samples[[sample_idx]], events_all, fn_out_count)
 
     if options.output_struc:
         if os.path.exists(fn_out_struc):

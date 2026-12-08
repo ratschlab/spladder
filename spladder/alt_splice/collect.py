@@ -23,21 +23,22 @@ def collect_events(options):
     do_alt_5prime = ('alt_5prime' in options.event_types)
     do_mutex_exons = ('mutex_exons' in options.event_types)
 
-    ### init empty event fields
-    intron_reten_pos = []
-    exon_skip_pos = []
-    mult_exon_skip_pos = []
-    alt_end_5prime_pos = [] 
-    alt_end_3prime_pos = []
-    mutex_exons_pos = []
-
     validate_tag = ''
     if hasattr(options, 'validate_sg') and options.validate_sg:
         validate_tag = '.validated'
 
     for i in range(len(options.samples)):
-        if i == 1:
+        ### only single mode has one graph per sample, all other modes have one graph in total
+        if i == 1 and options.merge != 'single':
             break
+
+        ### init empty event fields (events are collected and stored per graph)
+        intron_reten_pos = []
+        exon_skip_pos = []
+        mult_exon_skip_pos = []
+        alt_end_5prime_pos = []
+        alt_end_3prime_pos = []
+        mutex_exons_pos = []
 
         sample = options.samples[i]
 
@@ -235,106 +236,106 @@ def collect_events(options):
         else:
             print('result file not found: %s' % genes_fnames)
 
-    ################################################%
-    ### COMBINE INTRON RETENTIONS
-    ################################################%
-    if do_intron_retention:
-        if not os.path.exists(fn_out_ir):
+        ################################################%
+        ### COMBINE INTRON RETENTIONS
+        ################################################%
+        if do_intron_retention:
+            if not os.path.exists(fn_out_ir):
 
-            ### post process event structure by sorting and making events unique
-            events_all = post_process_event_struct(np.array(intron_reten_pos), options)
+                ### post process event structure by sorting and making events unique
+                events_all = post_process_event_struct(np.array(intron_reten_pos), options)
 
-            ### store intron retentions
-            print('saving intron retentions to %s' % fn_out_ir)
-            pickle.dump(events_all, open(fn_out_ir, 'wb'), -1)
-        else:
-            print('%s already exists' % fn_out_ir)
+                ### store intron retentions
+                print('saving intron retentions to %s' % fn_out_ir)
+                pickle.dump(events_all, open(fn_out_ir, 'wb'), -1)
+            else:
+                print('%s already exists' % fn_out_ir)
     
-    ################################################%
-    ### COMBINE EXON SKIPS
-    ################################################%
-    if do_exon_skip:
-        if not os.path.exists(fn_out_es):
+        ################################################%
+        ### COMBINE EXON SKIPS
+        ################################################%
+        if do_exon_skip:
+            if not os.path.exists(fn_out_es):
 
-            ### post process event structure by sorting and making events unique
-            events_all = post_process_event_struct(np.array(exon_skip_pos), options)
+                ### post process event structure by sorting and making events unique
+                events_all = post_process_event_struct(np.array(exon_skip_pos), options)
 
-            ### store exon skip events
-            print('saving exon skips to %s' % fn_out_es)
-            pickle.dump(events_all, open(fn_out_es, 'wb'), -1)
-        else:
-            print('%s already exists' % fn_out_es)
+                ### store exon skip events
+                print('saving exon skips to %s' % fn_out_es)
+                pickle.dump(events_all, open(fn_out_es, 'wb'), -1)
+            else:
+                print('%s already exists' % fn_out_es)
 
-    ################################################%
-    ### COMBINE MULTIPLE EXON SKIPS
-    ################################################%
-    if do_mult_exon_skip:
-        if not os.path.exists(fn_out_mes):
+        ################################################%
+        ### COMBINE MULTIPLE EXON SKIPS
+        ################################################%
+        if do_mult_exon_skip:
+            if not os.path.exists(fn_out_mes):
 
-            ### post process event structure by sorting and making events unique
-            events_all = post_process_event_struct(np.array(mult_exon_skip_pos), options)
+                ### post process event structure by sorting and making events unique
+                events_all = post_process_event_struct(np.array(mult_exon_skip_pos), options)
 
-            ### store multiple exon skip events
-            print('saving multiple exon skips to %s' % fn_out_mes)
-            pickle.dump(events_all, open(fn_out_mes, 'wb'), -1)
-        else:
-            print('%s already exists' % fn_out_mes)
+                ### store multiple exon skip events
+                print('saving multiple exon skips to %s' % fn_out_mes)
+                pickle.dump(events_all, open(fn_out_mes, 'wb'), -1)
+            else:
+                print('%s already exists' % fn_out_mes)
 
-    ################################################%
-    ### COMBINE ALT FIVE PRIME EVENTS
-    ################################################%
-    if do_alt_5prime:
-        if not os.path.exists(fn_out_a5):
+        ################################################%
+        ### COMBINE ALT FIVE PRIME EVENTS
+        ################################################%
+        if do_alt_5prime:
+            if not os.path.exists(fn_out_a5):
           
-            ### post process event structure by sorting and making events unique
-            events_all = post_process_event_struct(np.array(alt_end_5prime_pos), options)
+                ### post process event structure by sorting and making events unique
+                events_all = post_process_event_struct(np.array(alt_end_5prime_pos), options)
 
-            ### curate alt prime events
-            ### cut to min len, if alt exon lengths differ
-            ### remove, if alt exons do not overlap
-            if options.curate_alt_prime:
-                events_all = curate_alt_prime(events_all, options)
+                ### curate alt prime events
+                ### cut to min len, if alt exon lengths differ
+                ### remove, if alt exons do not overlap
+                if options.curate_alt_prime:
+                    events_all = curate_alt_prime(events_all, options)
 
-            ### store alt 5 prime events
-            print('saving alt 5 prime events to %s' % fn_out_a5)
-            pickle.dump(events_all, open(fn_out_a5, 'wb'), -1)
-        else:
-            print('%s already exists' % fn_out_a5)
+                ### store alt 5 prime events
+                print('saving alt 5 prime events to %s' % fn_out_a5)
+                pickle.dump(events_all, open(fn_out_a5, 'wb'), -1)
+            else:
+                print('%s already exists' % fn_out_a5)
 
-    ################################################%
-    ### COMBINE ALT THREE PRIME EVENTS
-    ################################################%
-    if do_alt_3prime:
-        if not os.path.exists(fn_out_a3):
+        ################################################%
+        ### COMBINE ALT THREE PRIME EVENTS
+        ################################################%
+        if do_alt_3prime:
+            if not os.path.exists(fn_out_a3):
 
-            ### post process event structure by sorting and making events unique
-            events_all = post_process_event_struct(np.array(alt_end_3prime_pos), options)
+                ### post process event structure by sorting and making events unique
+                events_all = post_process_event_struct(np.array(alt_end_3prime_pos), options)
 
-            ### curate alt prime events
-            ### cut to min len, if alt exon lengths differ
-            ### remove, if alt exons do not overlap
-            if options.curate_alt_prime:
-                events_all = curate_alt_prime(events_all, options)
+                ### curate alt prime events
+                ### cut to min len, if alt exon lengths differ
+                ### remove, if alt exons do not overlap
+                if options.curate_alt_prime:
+                    events_all = curate_alt_prime(events_all, options)
 
-            ### store alt 3 prime events
-            print('saving alt 3 prime events to %s' % fn_out_a3)
-            pickle.dump(events_all, open(fn_out_a3, 'wb'), -1)
-        else:
-            print('%s already exists' % fn_out_a3)
+                ### store alt 3 prime events
+                print('saving alt 3 prime events to %s' % fn_out_a3)
+                pickle.dump(events_all, open(fn_out_a3, 'wb'), -1)
+            else:
+                print('%s already exists' % fn_out_a3)
 
-    ################################################%
-    ### COMBINE MUTUALLY EXCLUSIVE EXONS
-    ################################################%
-    if do_mutex_exons:
-        if not os.path.exists(fn_out_mex):
+        ################################################%
+        ### COMBINE MUTUALLY EXCLUSIVE EXONS
+        ################################################%
+        if do_mutex_exons:
+            if not os.path.exists(fn_out_mex):
 
-            ### post process event structure by sorting and making events unique
-            events_all = post_process_event_struct(np.array(mutex_exons_pos), options)
+                ### post process event structure by sorting and making events unique
+                events_all = post_process_event_struct(np.array(mutex_exons_pos), options)
 
-            ### store multiple exon skip events
-            print('saving mutually exclusive exons to %s' % fn_out_mex)
-            pickle.dump(events_all, open(fn_out_mex, 'wb'), -1)
-        else:
-            print('%s already exists' % fn_out_mex)
+                ### store multiple exon skip events
+                print('saving mutually exclusive exons to %s' % fn_out_mex)
+                pickle.dump(events_all, open(fn_out_mex, 'wb'), -1)
+            else:
+                print('%s already exists' % fn_out_mex)
 
 
