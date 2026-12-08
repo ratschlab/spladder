@@ -425,11 +425,9 @@ def get_intron_list(genes, bam_fnames, options):
     ### form chunks for quick sorting
     strands = ['+', '-']
 
-    ### ignore contigs not present in bam files 
-    ### (introns is indexed by the position in the original gene list, genes by the
-    ### position in the filtered list - map back via keepidx when storing results)
-    keepidx = np.where(np.isin(np.array([options.chrm_lookup[x.chr] for x in genes]), np.array([x.chr_num for x in regions])))[0]
-    genes = genes[keepidx]
+    ### skip contigs not present in bam files (genes on them keep empty intron
+    ### lists, so that introns stays aligned with the given genes)
+    is_covered = np.isin(np.array([options.chrm_lookup[x.chr] for x in genes]), np.array([x.chr_num for x in regions]))
 
     c = 0
     num_introns_filtered = 0
@@ -437,7 +435,7 @@ def get_intron_list(genes, bam_fnames, options):
 
     contigs = np.array([x.chr for x in genes], dtype='str')
     gene_strands = np.array([x.strand for x in genes])
-    for contig in np.unique(contigs):
+    for contig in np.unique(contigs[is_covered]):
         bam_cache = dict()
         for si, s in enumerate(strands):
             cidx = np.where((contigs == contig) & (gene_strands == s))[0]
@@ -446,7 +444,7 @@ def get_intron_list(genes, bam_fnames, options):
 
                 if options.verbose and (c+1) % 100 == 0:
                     t1 = time.time()
-                    print('%i (%i) genes done (%i introns taken) ... took %i secs' % (c+1, genes.shape[0], num_introns_filtered, t1 - t0), file=sys.stdout)
+                    print('%i (%i) genes done (%i introns taken) ... took %i secs' % (c+1, np.sum(is_covered), num_introns_filtered, t1 - t0), file=sys.stdout)
                     t0 = t1
 
                 gg = np.array([copy.copy(genes[i])], dtype='object')
@@ -482,7 +480,7 @@ def get_intron_list(genes, bam_fnames, options):
                 else:
                     [intron_list_tmp] = add_reads_from_bam(gg, bam_fnames, ['intron_list'], options.read_filter, options.var_aware, options.primary_only, options.ignore_mismatches, unstranded=options.introns_unstranded, mm_tag=options.mm_tag, cram_ref=options.ref_genome)
                 num_introns_filtered += intron_list_tmp.shape[0]
-                introns[keepidx[i], si] = sort_rows(intron_list_tmp)
+                introns[i, si] = sort_rows(intron_list_tmp)
 
                 c += 1
         
