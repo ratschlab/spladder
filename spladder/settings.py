@@ -107,6 +107,14 @@ def default_settings(options):
     return options
 
 
+def get_sample_name(fname):
+    """Derive the sample name from an alignment file name.
+
+    Build mode stores results under these names and test mode matches the
+    given condition files against them, so both must use this function."""
+    return re.sub(r'(\.[bB][aA][mM]|\.[hH][dD][fF]5)|\.[cC][rR][aA][mM]$', '', os.path.basename(fname))
+
+
 def parse_args(options, identity='main'):
 
     ### load all default settings
@@ -153,13 +161,11 @@ def parse_args(options, identity='main'):
         options.conditionA = options.conditionA.strip(',').split(',')
         options.conditionB = options.conditionB.strip(',').split(',')
         if len(options.conditionA) > 0 and options.conditionA[0].lower().endswith('txt'):
-            options.conditionA = [str(x) for x in np.loadtxt(options.conditionA[0], dtype='str')]
+            options.conditionA = [str(x) for x in np.atleast_1d(np.loadtxt(options.conditionA[0], dtype='str'))]
         if len(options.conditionB) > 0 and options.conditionB[0].lower().endswith('txt'):
-            options.conditionB = [str(x) for x in np.loadtxt(options.conditionB[0], dtype='str')]
-        options.conditionA = [re.sub(r'(\.[bB][aA][mM]|\.[hH][dD][fF]5)|\.[nN][pP][zZ]|\.[cC][rR][aA][mM]$', '', x) for x in options.conditionA]
-        options.conditionB = [re.sub(r'(\.[bB][aA][mM]|\.[hH][dD][fF]5)|\.[nN][pP][zZ]|\.[cC][rR][aA][mM]$', '', x) for x in options.conditionB]
-        options.conditionA = [os.path.basename(x) for x in options.conditionA]
-        options.conditionB = [os.path.basename(x) for x in options.conditionB]
+            options.conditionB = [str(x) for x in np.atleast_1d(np.loadtxt(options.conditionB[0], dtype='str'))]
+        options.conditionA = [get_sample_name(x) for x in options.conditionA]
+        options.conditionB = [get_sample_name(x) for x in options.conditionB]
 
     ### check if we got a list of bam files in a text file instead of a comma separated list
     if len(options.bam_fnames) > 0 and options.bams != '-':
@@ -185,7 +191,7 @@ def parse_args(options, identity='main'):
     options.samples = []
     if identity != 'viz':
         for i in range(len(options.bam_fnames)):
-            options.samples.append(re.sub(r'(\.[bB][aA][mM]|\.[hH][dD][fF]5)|\.[cC][rR][aA][mM]$', '', options.bam_fnames[i].split('/')[-1]))
+            options.samples.append(get_sample_name(options.bam_fnames[i]))
     options.samples = np.array(options.samples, dtype='str')
 
     ### adapt graph validation requirement to max number of samples
