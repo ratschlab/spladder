@@ -15,9 +15,11 @@ def get_tags_gff3(tagline):
     """Extract tags from given tagline"""
 
     tags = dict()
-    for t in tagline.strip(';').split(';'):
-        tt = t.split('=')
-        tags[tt[0].strip()] = tt[1].strip()
+    for t in tagline.strip().strip(';').split(';'):
+        if t.strip() == '':
+            continue
+        tt = t.split('=', 1)
+        tags[tt[0].strip()] = tt[1].strip() if len(tt) > 1 else ''
     return tags
 
 
@@ -25,9 +27,11 @@ def get_tags_gtf(tagline):
     """Extract tags from given tagline"""
 
     tags = dict()
-    for t in tagline.strip(';').split(';'):
-        tt = t.strip(' ').split(' ')
-        tags[tt[0]] = tt[1].strip('"')
+    for t in tagline.strip().strip(';').split(';'):
+        tt = t.strip(' ').split(' ', 1)
+        if tt[0] == '':
+            continue
+        tags[tt[0]] = tt[1].strip().strip('"') if len(tt) > 1 else ''
     return tags
 
 
