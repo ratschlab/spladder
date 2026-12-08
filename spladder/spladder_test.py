@@ -27,6 +27,34 @@ from .helpers import log_progress, decodeUTF8, codeUTF8, init_worker
 
 TIME0 = time.time()
 
+def _match_samples(query, samples, fname):
+    """Return the index of each query sample in samples, keeping the query order.
+
+    Exits with an error if a query sample is unknown, listed more than once, or
+    ambiguous, since silently dropping one would shift samples between the
+    tested conditions."""
+
+    query = np.asarray(query)
+    errors = []
+    uniq, cnt = np.unique(query, return_counts=True)
+    if np.any(cnt > 1):
+        errors.append('samples given more than once (check for duplicate file names within or across conditions): %s' % ', '.join(uniq[cnt > 1]))
+    missing = [x for x in query if np.sum(samples == x) == 0]
+    if len(missing) > 0:
+        errors.append('samples not found in %s: %s' % (fname, ', '.join(missing)))
+    ambiguous = [x for x in uniq if np.sum(samples == x) > 1]
+    if len(ambiguous) > 0:
+        errors.append('sample names occurring more than once in %s: %s' % (fname, ', '.join(ambiguous)))
+    if len(errors) > 0:
+        print('\nERROR: the samples given for conditions A and B do not match the samples of the SplAdder run:', file=sys.stderr)
+        for e in errors:
+            print('  - %s' % e, file=sys.stderr)
+        print('Available samples: %s\n' % ', '.join(samples), file=sys.stderr)
+        sys.exit(1)
+
+    return np.array([np.where(samples == x)[0][0] for x in query], dtype='int')
+
+
 def _get_gene_expression(options, fname_exp_hdf5, sample_subset=None):
 
     IN = h5py.File(fname_exp_hdf5, 'r')
@@ -43,7 +71,7 @@ def _get_gene_expression(options, fname_exp_hdf5, sample_subset=None):
     if sample_subset is None:
         sample_idx = np.arange(samples.shape[0])
     else:
-        sample_idx = np.where(samples == sample_subset[:, np.newaxis])[1]
+        sample_idx = _match_samples(sample_subset, samples, fname_exp_hdf5)
 
     return (gene_counts[:, sample_idx], samples[sample_idx], sample_idx, gene_ids, gene_symbols)
 
