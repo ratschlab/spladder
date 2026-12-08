@@ -80,12 +80,13 @@ def filter_introns_consensus(introns, genes, options):
                 k_idx = []
                 cnt_tot += introns[i, si].shape[0]
                 for j in range(introns[i, si].shape[0]):
+                    ### upper case: soft-masked genomes use lower case for repeats
                     if s == '+':
-                        don = REF.fetch(genes[i].chr, introns[i, si][j, 0], introns[i, si][j, 0] + 2)
-                        acc = REF.fetch(genes[i].chr, introns[i, si][j, 1] - 2, introns[i, si][j, 1])
+                        don = REF.fetch(genes[i].chr, introns[i, si][j, 0], introns[i, si][j, 0] + 2).upper()
+                        acc = REF.fetch(genes[i].chr, introns[i, si][j, 1] - 2, introns[i, si][j, 1]).upper()
                     else:
-                        don = rev_comp(REF.fetch(genes[i].chr, introns[i, si][j, 1] - 2, introns[i, si][j, 1]))
-                        acc = rev_comp(REF.fetch(genes[i].chr, introns[i, si][j, 0], introns[i, si][j, 0] + 2))
+                        don = rev_comp(REF.fetch(genes[i].chr, introns[i, si][j, 1] - 2, introns[i, si][j, 1]).upper())
+                        acc = rev_comp(REF.fetch(genes[i].chr, introns[i, si][j, 0], introns[i, si][j, 0] + 2).upper())
                     if acc in ACC_CONSENSUS and don in DON_CONSENSUS:
                         k_idx.append(j)
                 if len(k_idx) < introns[i, si].shape[0]:
@@ -233,4 +234,5 @@ def rev_comp(s):
          'G':'C', 'C':'G', 'g':'c', 'c':'g',
          'N':'N', 'n':'n'}
 
-    return ''.join([R[_] for _ in s][::-1])
+    ### ambiguous bases (IUPAC codes) become N
+    return ''.join([R.get(_, 'N') for _ in s][::-1])
