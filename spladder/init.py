@@ -448,7 +448,8 @@ def check_annotation(options, genes):
             for s in np.unique(strands):
                 c_idx = np.where((chrms == c) & (strands == s))[0]
                 for i in c_idx:
-                    if np.sum((starts[i] <= stops[c_idx]) & (stops[i] >= starts[c_idx])) > 1:
+                    ### start is 0-based, stop is exclusive: genes that only touch do not overlap
+                    if np.sum((starts[i] < stops[c_idx]) & (stops[i] > starts[c_idx])) > 1:
                         rm_ids.append(genes[i].name)
         if len(rm_ids) > 0:
             rm_ids = np.unique(rm_ids)
