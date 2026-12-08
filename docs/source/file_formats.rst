@@ -193,7 +193,7 @@ Following, we provide a list of the validation criteria per event type:
     #. exon coordinates are valid (>= 0 && start < stop && non-overlapping) & skipped exon coverage >= FACTOR * mean(pre, after)
     #. inclusion count first intron >= threshold
     #. inclusion count last intron >= threshold
-    #. avg inclusion count inner exons >= threshold
+    #. avg inclusion count of introns between inner exons >= threshold
     #. skip count >= threshold
 - **Intron Retention**
     #. counts meet criteria for min_retention_cov, min_retention_region and min_retetion_rel_cov 
@@ -272,8 +272,10 @@ following information:
 #. *alt_usage* -- list of binary values, indicating alternative usage of each exon (same order as in exon_pos)
 #. *gene_id* -- ID of gene
 #. *gene_name* -- Name of gene
-#. *p_val* -- raw p-value from differential test
-#. *p_val_adj* -- adjusted p-value from differential test
+#. *p_val* -- raw p-value from differential test; ``nan`` if the event was not tested (see
+   :ref:`test filters <test_filters>`)
+#. *p_val_adj* -- adjusted p-value from differential test; ``nan`` if the event was not tested.
+   Events that were not tested do not count towards the multiple testing correction.
 #. *dPSI* -- delta PSI (absolute difference between mean-PSI of group A and mean-PSI of group B)
 #. *mean_event_count_A* -- mean support for tested splice path in group A
 #. *mean_event_count_B* -- mean support for tested splice path in group B

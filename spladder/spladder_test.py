@@ -191,11 +191,10 @@ def fit_dispersion(counts, disp_raw, disp_conv, sf, options, dmatrix1, event_typ
     lowerBound = np.percentile(np.unique(disp_raw[index]), 1)
     upperBound = np.percentile(np.unique(disp_raw[index]), 99)
 
-    ### replace NaN with lower bound (will be ignored)
-    disp_raw[np.isnan(disp_raw)] = lowerBound
-
-    idx = np.where((disp_raw > lowerBound) & (disp_raw < upperBound))[0]
-    #disp_raw[sp.isnan(disp_raw)] = -1
+    ### events without a raw estimate (NaN, filtered) are not used for the fit
+    ### and keep NaN, so that they are skipped in the subsequent steps
+    with np.errstate(invalid='ignore'):
+        idx = np.where((disp_raw > lowerBound) & (disp_raw < upperBound))[0]
 
     matrix = np.ones((idx.shape[0], 2), dtype='float')
     matrix[:, 0] /= mean_count[idx].ravel()
@@ -209,6 +208,15 @@ def fit_dispersion(counts, disp_raw, disp_conv, sf, options, dmatrix1, event_typ
     disp_fitted = disp_raw.copy()
     ok_idx = np.where(~np.isnan(disp_fitted))[0]
     disp_fitted[ok_idx] = Lambda[0] / mean_count[ok_idx] + Lambda[1]
+
+    ### the identity link does not constrain the trend to positive values;
+    ### a non-positive dispersion is undefined, so clamp it to the smallest
+    ### raw dispersion used for the fit
+    neg_idx = np.where(disp_fitted <= 0)[0]
+    if neg_idx.shape[0] > 0:
+        min_disp = max(lowerBound, 1e-8)
+        warnings.warn('The fitted dispersion trend is not positive for %i of %i %s events; setting their fitted dispersion to %.3g' % (neg_idx.shape[0], ok_idx.shape[0], event_type, min_disp))
+        disp_fitted[neg_idx] = min_disp
 
     if np.sum(disp_fitted[ok_idx] > 0) > 0:
         print("Found dispersion fit")
@@ -383,7 +391,7 @@ def test_count_chunk(gene_counts, disp_adj, sf, dmatrix0, dmatrix1, options, tes
             #traceback.print_exc(file=sys.stderr)
             continue
 
-        pval[i] = 1 - chi2.cdf(result0.deviance - result1.deviance, dmatrix1.shape[1] - dmatrix0.shape[1])
+        pval[i] = chi2.sf(result0.deviance - result1.deviance, dmatrix1.shape[1] - dmatrix0.shape[1])
 
     if log:
         log_progress(idx.shape[0], idx.shape[0])
@@ -529,7 +537,8 @@ def run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx, r_id
     cov_used = np.array([cov[i, :] if m_idx[i] == 0 else cov[i + offset, :] for i in range(pvals.shape[0])], dtype=cov.dtype)
     disp_raw_used = np.array([disp_raw[i] if m_idx[i] == 0 else disp_raw[i + offset] for i in range(pvals.shape[0])], dtype=disp_raw.dtype)
     disp_adj_used = np.array([disp_adj[i] if m_idx[i] == 0 else disp_adj[i + offset] for i in range(pvals.shape[0])], dtype=disp_adj.dtype)
-    pvals[np.isnan(pvals)] = 1
+    ### events that were not tested keep p-value NaN and are excluded from
+    ### multiple testing correction
     pvals[pvals > 1] = 1
 
     return (pvals, cov_used, disp_raw_used, disp_adj_used)
