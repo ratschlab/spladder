@@ -463,13 +463,15 @@ def check_annotation(options, genes):
             k_idx = np.where(~np.isin(gene_names, rm_ids))[0]
             genes = genes[k_idx]
 
-    ### check whether exons are part of multiple genes
+    ### check whether exons are part of multiple genes; genes on opposite strands
+    ### only conflict if the data is unstranded (--introns-unstranded)
     if options.filter_overlap_exons:
+        unstranded = getattr(options, 'introns_unstranded', False)
         exon_map = dict()
         for i, g in enumerate(genes):
             for t in range(len(g.exons)):
                 for e in range(g.exons[t].shape[0]):
-                    k = ':'.join([g.chr, str(g.exons[t][e, 0]), str(g.exons[t][e, 1])])
+                    k = ':'.join([g.chr, str(g.exons[t][e, 0]), str(g.exons[t][e, 1])] + ([] if unstranded else [g.strand]))
                     if k in exon_map:
                         exon_map[k].append(g.name)
                     else:

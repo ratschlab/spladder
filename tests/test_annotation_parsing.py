@@ -153,3 +153,21 @@ def test_filter_consensus_on_soft_masked_genome(tmp_path):
     out = filter_introns_consensus(introns, genes, opts)
     assert out[0, 0].tolist() == [[10, 110]]
     assert out[0, 1].tolist() == []
+
+
+@pytest.mark.parametrize('unstranded,expected', [(False, ['g1', 'g2']), (True, [])])
+def test_filter_overlap_exons_respects_strand(tmp_path, unstranded, expected):
+    ### g1 (+) and g2 (-) share exon 1-100 exactly: only a conflict for unstranded data
+    lines = _gtf_two_exon_gene('g1', 0, '+', 'asc') + _gtf_two_exon_gene('g2', 0, '-', 'asc')
+    lines.append(['1', 'x', 'exon', '1001', '1100', '.', '+', '.', 'gene_id "g3"; transcript_id "g3.1";'])
+    fn = _write(tmp_path / 'a.gtf', lines)
+    genes, _ = init.init_genes_gtf(_options(fn, filter_overlap_exons=True, introns_unstranded=unstranded))
+    assert sorted(g.name for g in genes) == expected + ['g3']
+
+
+def test_filter_overlap_exons_same_strand(tmp_path):
+    lines = _gtf_two_exon_gene('g1', 0, '+', 'asc') + _gtf_two_exon_gene('g2', 0, '+', 'desc')
+    lines.append(['1', 'x', 'exon', '1001', '1100', '.', '+', '.', 'gene_id "g3"; transcript_id "g3.1";'])
+    fn = _write(tmp_path / 'a.gtf', lines)
+    genes, _ = init.init_genes_gtf(_options(fn, filter_overlap_exons=True))
+    assert [g.name for g in genes] == ['g3']
