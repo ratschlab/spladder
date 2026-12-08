@@ -22,7 +22,7 @@ from .alt_splice.collect import collect_events
 from .alt_splice.analyze import analyze_events
 from .count import count_graph_coverage_wrapper, collect_single_quantification_results, compute_gene_expression
 from .editgraph import filter_by_edgecount
-from .merge import run_merge
+from .merge import run_merge, parse_chunked_merge
 from .helpers import *
 
 from .spladder_prep import prep_annotation, prep_sparse_bam_filtered, prep_sparse_bam_full
@@ -53,6 +53,12 @@ def spladder(options):
     ### load confidence level settings
     if not options.no_reset_conf:
         options = settings.set_confidence_level(options)
+
+    ### chunked merge: is this call an intermediate level of the merge tree?
+    chunked_intermediate = False
+    if len(options.chunked_merge) > 0:
+        curr_level, max_level, _, _ = parse_chunked_merge(options)
+        chunked_intermediate = (curr_level < max_level)
 
     ### do not compute components of merged set, if result file already exists
     fn_out_merge = get_filename('fn_out_merge', options)
@@ -87,6 +93,10 @@ def spladder(options):
         if options.merge in ['merge_graphs', 'merge_all']:
             run_merge(options.samples, options)
 
+    ### intermediate levels of a chunked merge only produce their chunk graph
+    if chunked_intermediate:
+        return
+
     ### generate validated version of splice graph
     if options.merge == 'merge_graphs' and options.validate_sg and not os.path.exists(fn_out_merge_val):
         (genes, inserted) = pickle.load(open(fn_out_merge, 'rb'))
@@ -108,12 +118,6 @@ def spladder(options):
         idxs = [0]
 
     for idx in idxs:
-        ### don't do any counting in chunked merge mode, unless we are in the final chunk level
-        if len(options.chunked_merge) > 0:
-            curr_level, max_level, chunk_start, chunk_end = [int(_) for _ in options.chunked_merge[0]]
-            if curr_level < max_level:
-                break
-
         ### get count output file
         if options.merge == 'single':
             fn_in_count = get_filename('fn_count_in', options, options.samples[idx])

@@ -4,6 +4,7 @@ import sys
 import pickle
 import math
 import glob
+import re
 import numpy as np
 
 if __package__ is None:
@@ -218,12 +219,37 @@ def merge_genes_by_splicegraph(options, merge_list=None, fn_out=None):
     pickle.dump((genes, inserted), open(fn_out, 'wb'), -1)
 
 
-def run_merge(samples, options):
+def parse_chunked_merge(options):
+    """Parse and check --chunked-merge LEVEL MAX_LEVEL START END
 
-    merge_all = (options.merge == 'merge_all')
-    merge_all_tag = ''
-    if merge_all:
-        merge_all_tag = '_merged_bams'
+    LEVEL counts from 1 (level 1 merges the single sample graphs, level l > 1
+    merges the chunk graphs of level l - 1) and MAX_LEVEL is the number of
+    levels; START and END (0-based, END exclusive) select the graphs of the
+    previous level that this call merges."""
+
+    chunk = options.chunked_merge[0]
+    try:
+        curr_level, max_level, chunk_start, chunk_end = [int(_) for _ in chunk]
+    except ValueError:
+        sys.stderr.write('ERROR: --chunked-merge expects four integers LEVEL MAX_LEVEL START END, got: %s\n' % ' '.join(chunk))
+        sys.exit(1)
+    if not (1 <= curr_level <= max_level):
+        sys.stderr.write('ERROR: --chunked-merge LEVEL must be between 1 and MAX_LEVEL (levels count from 1; level 1 merges the sample graphs), got LEVEL %i and MAX_LEVEL %i\n' % (curr_level, max_level))
+        sys.exit(1)
+    if not (0 <= chunk_start < chunk_end):
+        sys.stderr.write('ERROR: --chunked-merge needs 0 <= START < END (START is 0-based, END exclusive), got START %i and END %i\n' % (chunk_start, chunk_end))
+        sys.exit(1)
+
+    return (curr_level, max_level, chunk_start, chunk_end)
+
+
+def _chunk_key(fname):
+    """sort chunk files numerically by their start index"""
+    m = re.search(r'_chunk(\d+)_(\d+)\.pickle$', fname)
+    return (int(m.group(1)), int(m.group(2))) if m else (-1, -1)
+
+
+def run_merge(samples, options):
 
     fn_out = '%s/spladder/genes_graph_conf%i.%s.pickle' % (options.outdir , options.confidence, options.merge)
     if options.validate_sg:
@@ -233,15 +259,23 @@ def run_merge(samples, options):
 
     if not os.path.exists(fn_out):
         if len(options.chunked_merge) > 0:
-            curr_level, max_level, chunk_start, chunk_end = [int(_) for _ in options.chunked_merge[0]]
+            curr_level, max_level, chunk_start, chunk_end = parse_chunked_merge(options)
             if curr_level == 1:
-                merge_list = np.array(sorted(['%s/spladder/genes_graph_conf%i.%s.pickle' % (options.outdir, options.confidence, x) for x in samples]))
+                merge_list = sorted(['%s/spladder/genes_graph_conf%i.%s.pickle' % (options.outdir, options.confidence, x) for x in samples])
             else:
-                merge_list = np.array(sorted(glob.glob('%s/spladder/genes_graph_conf%i.%s_level%i_chunk*.pickle' % (options.outdir, options.confidence, options.merge, curr_level - 1))))
+                merge_list = sorted(glob.glob('%s/spladder/genes_graph_conf%i.%s_level%i_chunk*.pickle' % (options.outdir, options.confidence, options.merge, curr_level - 1)), key=_chunk_key)
+            if chunk_start >= len(merge_list):
+                sys.stderr.write('ERROR: --chunked-merge START %i is beyond the %i graphs to merge at level %i\n' % (chunk_start, len(merge_list), curr_level))
+                sys.exit(1)
             chunk_end = min(len(merge_list), chunk_end)
 
             if curr_level == max_level:
-                assert len(merge_list) <= options.chunksize, 'chunksize is %i but merge_list has length %i with: %s' % (options.chunksize, len(merge_list), str(merge_list))
+                if len(merge_list) > options.chunksize:
+                    sys.stderr.write('ERROR: the last level (%i) would merge %i graphs, more than --chunksize %i. Is MAX_LEVEL correct?\n' % (curr_level, len(merge_list), options.chunksize))
+                    sys.exit(1)
+                if chunk_start > 0 or chunk_end < len(merge_list):
+                    sys.stderr.write('ERROR: the last level (%i) must merge all %i graphs of the previous level, but START END is %i %i. Is MAX_LEVEL correct?\n' % (curr_level, len(merge_list), chunk_start, chunk_end))
+                    sys.exit(1)
                 fn = fn_out
             else:
                 fn = '%s/spladder/genes_graph_conf%i.%s_level%i_chunk%i_%i.pickle' % (options.outdir, options.confidence, options.merge, curr_level, chunk_start, chunk_end)
@@ -249,10 +283,11 @@ def run_merge(samples, options):
             if os.path.exists(fn):
                 print('%s already exists' % fn)
                 return
+            merge_list = merge_list[chunk_start:chunk_end]
             print('merging level %i chunk %i to %i' % (curr_level, chunk_start, chunk_end))
-            merge_genes_by_splicegraph(options, merge_list=merge_list[chunk_start:chunk_end], fn_out=fn)
+            merge_genes_by_splicegraph(options, merge_list=merge_list, fn_out=fn)
         else:
-            merge_list = np.array(['%s/spladder/genes_graph_conf%i.%s.pickle' % (options.outdir, options.confidence, x) for x in samples])
+            merge_list = ['%s/spladder/genes_graph_conf%i.%s.pickle' % (options.outdir, options.confidence, x) for x in samples]
             merge_genes_by_splicegraph(options, merge_list=merge_list, fn_out=fn_out)
     else:
         print('File %s already exists!' % fn_out)
