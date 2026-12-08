@@ -369,8 +369,8 @@ def write_events_structured(fn_out_struc, events, fn_counts, idx=None):
 
     ### load data from count hdf5
     IN = h5py.File(fn_counts, 'r')
-    samples = IN['samples'][:]
-    
+    samples = [x.decode('utf-8') if isinstance(x, bytes) else x for x in IN['samples'][:]]
+
     ### load gene structure
     for i in idx:
 
@@ -383,7 +383,7 @@ def write_events_structured(fn_out_struc, events, fn_counts, idx=None):
 
         name = '%s.%i' % (ev.event_type, ev.id)
 
-        print('%s\tundefined\t%s\t%i\t%i\t.\t%c\t.\tgene_id "%s"; transcript_id "%s"; gene_name "%s"; is_annotated "%i";' % (ev.chr, ev.event_type, start_pos, stop_pos, ev.strand, name, name, gene_name, ev.annotated), end='', file=fd_out)
+        print('%s\tundefined\t%s\t%i\t%i\t.\t%c\t.\tgene_id "%s"; transcript_id "%s"; gene_name "%s"; is_annotated "%i";' % (ev.chr, ev.event_type, start_pos + 1, stop_pos, ev.strand, name, name, gene_name, ev.annotated), end='', file=fd_out)
         ### handle + strand
         if ev.strand == '+':
             if ev.event_type == 'exon_skip':
@@ -394,7 +394,7 @@ def write_events_structured(fn_out_struc, events, fn_counts, idx=None):
                 if np.all(ev.exons1[0, :] == ev.exons2[0, :]):
                     struc = '1-,2-'
                     flanks = '%i^,%i^' % (ev.exons1[0, 1], min(ev.exons1[-1, 1], ev.exons2[-1, 1]))
-                    schain = '%i-,%i-' % (min(ev.exons1[-1, 0] + 1, ev.exons2[-1, 0]) + 1, max(ev.exons1[-1, 0], ev.exons2[-1, 0]) + 1)
+                    schain = '%i-,%i-' % (min(ev.exons1[-1, 0], ev.exons2[-1, 0]) + 1, max(ev.exons1[-1, 0], ev.exons2[-1, 0]) + 1)
                 elif np.all(ev.exons1[-1, :] == ev.exons2[-1, :]):
                     struc = '1^,2^'
                     flanks = '%i-,%i-' % (max(ev.exons1[0, 0], ev.exons2[0, 0]) + 1, ev.exons1[-1, 0] + 1)
@@ -403,7 +403,7 @@ def write_events_structured(fn_out_struc, events, fn_counts, idx=None):
                     raise Exception("Misconfigured alt-prime event detected")
             elif ev.event_type == 'intron_retention':
                 struc = '0,1^2-'
-                flanks = '%i-,%i^' % (ev.exons2[0, 1] + 1, ev.exons2[0, 1])
+                flanks = '%i-,%i^' % (ev.exons2[0, 0] + 1, ev.exons2[0, 1])
                 schain = ',%i^%i-' % (ev.exons1[0, 1], ev.exons1[1, 0] + 1)
             elif ev.event_type == 'mutex_exons':
                 struc = '1-2^,3-4^'
