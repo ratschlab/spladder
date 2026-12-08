@@ -132,3 +132,63 @@ def test_sparse_prep_reads_cram(tmpdir):
 
     assert np.array_equal(res_cram[1].toarray(), res_bam[1].toarray())
     assert np.array_equal(res_cram[3], res_bam[3])
+
+
+def test_merge_bams_graph_identical_with_sparse_bam(tmpdir):
+    """--merge-strat merge_bams builds one graph from all files; with --sparse-bam
+    every file must contribute (intron lists and coverage used for graph augmentation)."""
+    import pickle
+    from spladder import spladder
+
+    data_dir = os.path.join(os.path.dirname(__file__), 'testcase_basic', 'data')
+    graphs = dict()
+    for mode in ['bam', 'sparse']:
+        d = os.path.join(str(tmpdir), mode)
+        os.makedirs(d)
+        ### copy alignments, as --sparse-bam writes its representation next to them
+        bams = []
+        for i in range(5):
+            for suffix in ['', '.bai']:
+                shutil.copy(os.path.join(data_dir, 'align', 'pos_%i.bam%s' % (i + 1, suffix)), d)
+            bams.append(os.path.join(d, 'pos_%i.bam' % (i + 1)))
+        anno = os.path.join(d, 'annotation_pos.gtf')
+        shutil.copy(os.path.join(data_dir, 'annotation_pos.gtf'), anno)
+        args = ['spladder', 'build', '-a', anno, '-o', os.path.join(d, 'out'), '-b', ','.join(bams),
+                '--merge-strat', 'merge_bams', '-n', '15', '--no-extract-ase']
+        if mode == 'sparse':
+            args.append('--sparse-bam')
+        spladder.main(args)
+        genes, _ = pickle.load(open(os.path.join(d, 'out', 'spladder', 'genes_graph_conf3.merge_bams.pickle'), 'rb'))
+        graphs[mode] = genes
+
+    assert len(graphs['bam']) == len(graphs['sparse'])
+    for g_bam, g_sparse in zip(graphs['bam'], graphs['sparse']):
+        assert np.array_equal(g_bam.splicegraph.vertices, g_sparse.splicegraph.vertices)
+        assert np.array_equal(g_bam.splicegraph.edges, g_sparse.splicegraph.edges)
+
+
+def test_sparse_coverage_combines_all_alignment_files(tmpdir):
+    """Graph augmentation (here: intron retention) must use the coverage of all files."""
+    from spladder.editgraph import insert_intron_retentions
+
+    d = str(tmpdir)
+    bam1 = os.path.join(d, 's1.bam')
+    bam2 = os.path.join(d, 's2.bam')
+    exon_reads = [(p, '50M', {'NM': 0}) for p in [1000, 1050, 1300, 1350]] * 20
+    intron_reads = [(p, '50M', {'NM': 0}) for p in [1100, 1150, 1200, 1250]] * 16
+    _write_bam(bam1, exon_reads)                   # no intron coverage
+    _write_bam(bam2, exon_reads + intron_reads)    # intron coverage only here
+    options = _options(tmpdir, [bam1, bam2], extra=['--sparse-bam'])
+
+    def _retentions(sparse):
+        options.sparse_bam = sparse
+        gene = Gene(name='G1', start=1000, stop=1400, chr='chr1', strand='+')
+        gene.splicegraph.vertices = np.array([[1000, 1300], [1100, 1400]])
+        gene.splicegraph.edges = np.array([[0, 1], [1, 0]])
+        gene.splicegraph.terminals = np.array([[1, 0], [0, 1]])
+        _, inserted = insert_intron_retentions(np.array([gene], dtype='object'), [bam1, bam2], options)
+        return inserted
+
+    assert _retentions(sparse=False) == 1
+    prep_sparse_bam_filtered(options)
+    assert _retentions(sparse=True) == 1
