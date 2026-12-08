@@ -561,7 +561,7 @@ def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=No
     if not re.search(r'\.[bB][aA][mM]$', fname) is None:
         infile = pysam.AlignmentFile(fname, 'rb')
     elif not re.search(r'\.[cC][rR][aA][mM]$', fname) is None:
-        infile = pysam.AlignmentFile(fname, 'rc', reference_filename=options.cram_ref, ignore_truncation=True)
+        infile = pysam.AlignmentFile(fname, 'rc', reference_filename=options.ref_genome, ignore_truncation=True)
     else:
         sys.stderr.write('Error: Unknown input alignment format for: %s\n' % fname)
         sys.exit(1)
