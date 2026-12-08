@@ -5,13 +5,12 @@ import sys
 import os
 
 import multiprocessing as mp 
-import signal as sig
 
 if __package__ is None:
     __package__ = 'modules.alt_splice'
 
 from ..utils import *
-from ..helpers import log_progress
+from ..helpers import log_progress, init_worker
 from ..classes.segmentgraph import Segmentgraph
 
 def verify_mult_exon_skip(event, gene, counts_segments, counts_edges, options):
@@ -572,7 +571,7 @@ def verify_all_events(ev, sample_idx=None, list_bam=None, event_type=None, optio
         old_idx = np.argsort(s_idx)
 
         if options.parallel > 1:
-            pool = mp.Pool(processes=options.parallel, initializer=lambda: sig.signal(sig.SIGINT, sig.SIG_IGN))
+            pool = mp.Pool(processes=options.parallel, initializer=init_worker)
             binsize = 50
             maxsize = ev.shape[0]
             idx_chunks = [np.arange(x, min(x + binsize, maxsize)) for x in range(0, maxsize, binsize)]

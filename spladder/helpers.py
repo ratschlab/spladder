@@ -1,4 +1,5 @@
 import numpy as np
+import signal
 import warnings
 import intervaltree as it
 
@@ -190,6 +191,14 @@ def compute_psi(counts, event_type, options):
     psi[n_idx] = np.nan
 
     return (psi, a, b)
+
+
+def init_worker():
+    """Pool initializer: let the parent process handle SIGINT.
+
+    Must be a module-level function (not a lambda) so it can be pickled
+    when worker processes are started via 'spawn' or 'forkserver'."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
 
 
 def log_progress(idx, total, bins=50):
