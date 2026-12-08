@@ -4,6 +4,7 @@ import shutil
 
 import numpy as np
 import pysam
+import pytest
 
 from spladder import settings
 from spladder.classes.gene import Gene
@@ -192,3 +193,53 @@ def test_sparse_coverage_combines_all_alignment_files(tmpdir):
     assert _retentions(sparse=False) == 1
     prep_sparse_bam_filtered(options)
     assert _retentions(sparse=True) == 1
+
+
+def _count_bam_and_sparse(tmpdir, gene_strand, reads):
+    bam = os.path.join(str(tmpdir), 'sample.bam')
+    _write_bam(bam, reads)
+    options = _options(tmpdir, [bam])
+    options.sparse_bam = False
+    counts_bam = count_graph_coverage(np.array([_two_exon_gene(gene_strand)], dtype='object'), bam, options)
+    prep_sparse_bam_full(options)
+    options.sparse_bam = True
+    counts_sparse = count_graph_coverage(np.array([_two_exon_gene(gene_strand)], dtype='object'), bam, options)
+    return counts_bam, counts_sparse, bam
+
+
+
+
+@pytest.mark.parametrize('gene_strand,xs', [('-', '+'), ('+', '-'), ('-', '-'), ('+', '+'), ('-', None), ('+', None)])
+def test_sparse_counts_match_bam_for_any_xs_tag(tmpdir, gene_strand, xs):
+    # spliced reads, plus an unspliced read on the first exon
+    tags = {'NM': 0} if xs is None else {'NM': 0, 'XS': xs}
+    reads = [(1000, '30M200N30M', tags)] * 5 + [(1000, '30M', {'NM': 0})]
+    counts_bam, counts_sparse, _ = _count_bam_and_sparse(tmpdir, gene_strand, reads)
+
+    assert _edge_count(counts_sparse) == _edge_count(counts_bam)
+    assert list(counts_sparse[0, 0].segments) == list(counts_bam[0, 0].segments)
+
+
+def test_sparse_counts_from_old_files_fall_back_to_unstranded(tmpdir, capsys):
+    # sparse files of earlier versions: collapsed coverage, no list of introns without XS
+    reads = [(1000, '30M200N30M', {'NM': 0, 'XS': '+'})] * 5
+    bam = os.path.join(str(tmpdir), 'sample.bam')
+    _write_bam(bam, reads)
+    options = _options(tmpdir, [bam])
+    prep_sparse_bam_full(options)
+    import h5py
+    import scipy.sparse
+    fn_sparse = os.path.join(str(tmpdir), 'sample.hdf5')
+    with h5py.File(fn_sparse, 'a') as fh:
+        shp = fh['chr1_reads_shp'][:]
+        m = scipy.sparse.coo_matrix((fh['chr1_reads_dat'][:], (fh['chr1_reads_row'][:], fh['chr1_reads_col'][:])), shape=shp)
+        m = scipy.sparse.coo_matrix(np.asarray(m.sum(axis=0)), dtype='uint32')
+        for k, v in [('row', m.row.astype('uint8')), ('col', m.col), ('dat', m.data), ('shp', m.shape)]:
+            del fh['chr1_reads_' + k]
+            fh.create_dataset('chr1_reads_' + k, data=v)
+        del fh['chr1_introns_u']
+    options.sparse_bam = True
+    counts = count_graph_coverage(np.array([_two_exon_gene('-')], dtype='object'), bam, options)
+
+    assert _edge_count(counts) == [5]
+    assert 'sample.hdf5' in capsys.readouterr().err

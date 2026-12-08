@@ -305,9 +305,16 @@ def _sum_introns(introns_a, introns_b):
     return np.c_[coords, counts].astype(introns.dtype)
 
 
-def add_reads_from_sparse_bam(gg, fname, contig, conf, types=None, filter=None, cache=None, unstranded=False, use_unoriented=False):
+_WARNED_OLD_SPARSE = set()
+
+def add_reads_from_sparse_bam(gg, fname, contig, conf, types=None, filter=None, cache=None, unstranded=False, use_unoriented=False, like_bam=False):
     """use_unoriented: in stranded mode, also use spliced alignments without XS tag
-    for minus strand genes (they are always part of the plus strand intron list)"""
+    for minus strand genes (they are always part of the plus strand intron list)
+
+    like_bam: use the same alignments as add_reads_from_bam for a gene, i.e., skip
+    alignments whose XS tag is opposite to the gene strand (coverage: no XS + same strand;
+    introns: same strand + no XS). Sparse files of earlier versions lack the information
+    needed for this; for them all alignments are used (with a warning)."""
 
     if cache is None or len(cache) == 0: 
         ### load counts from summary file
@@ -332,6 +339,16 @@ def add_reads_from_sparse_bam(gg, fname, contig, conf, types=None, filter=None, 
         cache['fname'] = fn_sparse
 
         IN.close()
+
+    if like_bam and (cache['reads'].shape[0] == 1 or cache['introns_u'] is None):
+        if cache['fname'] not in _WARNED_OLD_SPARSE:
+            _WARNED_OLD_SPARSE.add(cache['fname'])
+            print('WARNING: The sparse alignment file %s was created by an earlier version of SplAdder. Counts will include alignments whose XS tag is opposite to the gene strand, which differs from counting on the alignment file directly. Delete the file to have it re-created.' % cache['fname'], file=sys.stderr)
+        unstranded = True
+        like_bam = False
+    elif like_bam:
+        unstranded = False
+        use_unoriented = True
 
     ret = []
     if 'exon_track' in types:

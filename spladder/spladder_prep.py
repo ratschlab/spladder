@@ -90,7 +90,7 @@ def prep_sparse_bam_full(options):
             if options.parallel > 1:
                 import multiprocessing as mp
                 pool = mp.Pool(processes=options.parallel)
-                result = [pool.apply_async(summarize_chr, args=(bfn, str(chrm), options,), kwds={'usetmp':True}) for chrm in sorted(options.chrm_lookup)]
+                result = [pool.apply_async(summarize_chr, args=(bfn, str(chrm), options,), kwds={'usetmp':True, 'unstranded':False}) for chrm in sorted(options.chrm_lookup)]
                 while result:
                     tmp = result.pop(0).get()
                     P_IN = h5py.File(tmp[1], 'r')
@@ -102,7 +102,8 @@ def prep_sparse_bam_full(options):
                 pool.close()
             else:
                 for chrm in options.chrm_lookup:
-                    tmp = summarize_chr(bfn, str(chrm), options)
+                    ### keep coverage separate for alignments without / with + / with - XS tag
+                    tmp = summarize_chr(bfn, str(chrm), options, unstranded=False)
                     OUT.create_dataset(name=(chrm + '_reads_row'), data=tmp[1].row.astype('uint8'), compression='gzip')
                     OUT.create_dataset(name=(chrm + '_reads_col'), data=tmp[1].col, compression='gzip')
                     OUT.create_dataset(name=(chrm + '_reads_dat'), data=tmp[1].data, compression='gzip')
