@@ -321,8 +321,8 @@ def write_events_gff3(fn_out_gff3, events, idx=None, as_gtf=False):
         start_pos = ev.exons1[0, 0]
         stop_pos = ev.exons1[-1, -1]
 
-        ### assert that first isoform is always the shorter one
-        assert(np.sum(ev.exons1[:, 1] - ev.exons1[:, 0]) <= np.sum(ev.exons2[:, 1] - ev.exons2[:, 0]))
+        ### assert that first isoform is always the shorter one (mutex exons follow genomic order)
+        assert ev.event_type == 'mutex_exons' or (np.sum(ev.exons1[:, 1] - ev.exons1[:, 0]) <= np.sum(ev.exons2[:, 1] - ev.exons2[:, 0]))
 
         name = '%s.%i' % (ev.event_type, ev.id)
         
@@ -476,8 +476,8 @@ def write_events_bed(fn_out_bed, events, idx=None):
         start_pos = ev.exons1[0, 0]
         stop_pos = ev.exons1[-1, -1]
 
-        ### assert that first isoform is always the shorter one
-        assert(np.sum(ev.exons1[:, 1] - ev.exons1[:, 0]) <= np.sum(ev.exons2[:, 1] - ev.exons2[:, 0]))
+        ### assert that first isoform is always the shorter one (mutex exons follow genomic order)
+        assert ev.event_type == 'mutex_exons' or (np.sum(ev.exons1[:, 1] - ev.exons1[:, 0]) <= np.sum(ev.exons2[:, 1] - ev.exons2[:, 0]))
 
         name = '%s.%i' % (ev.event_type, ev.id)
 

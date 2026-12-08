@@ -13,6 +13,27 @@ from ..init import append_chrms
 from ..classes.event import Event
 
 
+def make_mutex_event(gene, exon_idx, gene_idx):
+    """Build a mutex_exons event from the splice graph vertex indices
+    [exon_pre, alt_exon1, alt_exon2, exon_aft] (in genomic order).
+
+    Isoform 1 contains the upstream (by coordinate) alternative exon, isoform 2
+    the downstream one. Unlike for the other event types, there is no shorter
+    (exclusion) isoform, so the isoforms follow genomic order (as do the exon
+    labels e2 and e3 in the outputs); PSI is the usage of the downstream
+    alternative exon."""
+
+    exons = gene.splicegraph.vertices
+    event = Event('mutex_exons', gene.chr, gene.strand)
+    event.exons1 = np.c_[exons[:, exon_idx[0]], exons[:, exon_idx[1]], exons[:, exon_idx[3]]].T
+    event.exons2 = np.c_[exons[:, exon_idx[0]], exons[:, exon_idx[2]], exons[:, exon_idx[3]]].T
+    event.gene_name = np.array([gene.name])
+    event.gene_idx = gene_idx
+    event.set_annotation_flag(gene.introns_anno)
+
+    return event
+
+
 def collect_events(options):
 
     ### which events do we call
@@ -213,22 +234,7 @@ def collect_events(options):
                     if len(idx_mutex_exons) > 0:
                         for k in range(len(exon_mutex_exons)):
                             gene = genes[idx_mutex_exons[k]]
-                            exons = gene.splicegraph.vertices
-
-                            ### build data structure for mutually exclusive exons
-                            event = Event('mutex_exons', gene.chr, gene.strand)
-                            event.exons1 = np.c_[exons[:, exon_mutex_exons[k][0]], exons[:, exon_mutex_exons[k][1]], exons[:, exon_mutex_exons[k][3]]].T
-                            event.exons2 = np.c_[exons[:, exon_mutex_exons[k][0]], exons[:, exon_mutex_exons[k][2]], exons[:, exon_mutex_exons[k][3]]].T
-                            event.gene_name = np.array([gene.name])
-                            event.gene_idx = idx_mutex_exons[k]
-                            event.set_annotation_flag(gene.introns_anno)
-
-                            ### assert that first isoform is always the shorter one
-                            if np.sum(event.exons1[:, 1] - event.exons1[:, 0]) > np.sum(event.exons2[:, 1] - event.exons2[:, 0]):
-                                event.exons1, event.exons2 = event.exons2, event.exons1
-
-                            #event.transcript_type = np.array([gene.transcript_type])
-                            mutex_exons_pos.append(event)
+                            mutex_exons_pos.append(make_mutex_event(gene, exon_mutex_exons[k], idx_mutex_exons[k]))
                 else:
                     print('%s already exists' % fn_out_mex)
 
