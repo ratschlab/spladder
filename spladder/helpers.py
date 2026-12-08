@@ -160,7 +160,7 @@ def get_filename(which, options, sample=None):
     elif which == 'fn_collect_in':
         return os.path.join(options.outdir, 'spladder', 'genes_graph_conf%i.%s.%s%s.count.hdf5' % (options.confidence, options.merge, sample, validate_tag))
     elif which == 'fn_out_merge':
-        if options.merge == 'merge_graphs':
+        if options.merge in ['merge_graphs', 'merge_all']:
             return os.path.join(options.outdir, 'spladder', 'genes_graph_conf%i.%s.pickle' % (options.confidence, options.merge))
         else:
             return ''

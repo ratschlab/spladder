@@ -78,10 +78,6 @@ def merge_genes_by_splicegraph(options, merge_list=None, fn_out=None):
             fn_out = options['fn_out']
         options = options['options']
 
-    ### add also graph of all bam files combined
-    if options.do_merge_all and os.path.exists('%s/spladder/genes_graph_conf%i.merge_bams.pickle' % (options.outdir, options.confidence)):
-        merge_list.append('%s/spladder/genes_graph_conf%i.merge_bams.pickle' % (options.outdir, options.confidence))
-
     ### iterate over merge list 
     appended = False
     for i in range(len(merge_list)):
@@ -251,6 +247,9 @@ def _chunk_key(fname):
 
 def run_merge(samples, options):
 
+    ### merge_all also merges the graph built from all alignments combined
+    fn_merge_bams = '%s/spladder/genes_graph_conf%i.merge_bams.pickle' % (options.outdir, options.confidence)
+
     fn_out = '%s/spladder/genes_graph_conf%i.%s.pickle' % (options.outdir , options.confidence, options.merge)
     if options.validate_sg:
         fn_out_count = '%s/spladder/genes_graph_conf%i.%s.validated.count.hdf5' % (options.outdir, options.confidence, options.merge)
@@ -284,10 +283,14 @@ def run_merge(samples, options):
                 print('%s already exists' % fn)
                 return
             merge_list = merge_list[chunk_start:chunk_end]
+            if options.merge == 'merge_all' and curr_level == max_level:
+                merge_list.append(fn_merge_bams)
             print('merging level %i chunk %i to %i' % (curr_level, chunk_start, chunk_end))
             merge_genes_by_splicegraph(options, merge_list=merge_list, fn_out=fn)
         else:
             merge_list = ['%s/spladder/genes_graph_conf%i.%s.pickle' % (options.outdir, options.confidence, x) for x in samples]
+            if options.merge == 'merge_all':
+                merge_list.append(fn_merge_bams)
             merge_genes_by_splicegraph(options, merge_list=merge_list, fn_out=fn_out)
     else:
         print('File %s already exists!' % fn_out)

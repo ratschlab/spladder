@@ -56,9 +56,11 @@ def spladder(options):
 
     ### chunked merge: is this call an intermediate level of the merge tree?
     chunked_intermediate = False
+    chunked_last = False
     if len(options.chunked_merge) > 0:
         curr_level, max_level, _, _ = parse_chunked_merge(options)
         chunked_intermediate = (curr_level < max_level)
+        chunked_last = (curr_level == max_level)
 
     ### do not compute components of merged set, if result file already exists
     fn_out_merge = get_filename('fn_out_merge', options)
@@ -84,8 +86,9 @@ def spladder(options):
                 out_fname = '%s/spladder/genes_graph_conf%i.%s.pickle' % (options.outdir, options.confidence, options.samples[idx])
                 if not os.path.exists(out_fname):
                     spladder_core(options.bam_fnames[idx], out_fname, options)
-        ### handle merged bams
-        if options.merge in ['merge_bams', 'merge_all']:
+        ### handle merged bams; in a chunked merge, merge_all only needs this
+        ### graph at the last level, so parallel calls of earlier levels do not build it
+        if options.merge == 'merge_bams' or (options.merge == 'merge_all' and (len(options.chunked_merge) == 0 or chunked_last)):
             out_fname = '%s/spladder/genes_graph_conf%i.merge_bams.pickle' % (options.outdir, options.confidence)
             if not os.path.exists(out_fname):
                 spladder_core(options.bam_fnames, out_fname, options)
