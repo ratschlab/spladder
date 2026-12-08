@@ -318,6 +318,10 @@ def get_size_factors(gene_counts, options, kind='geomean'):
         gmean = np.exp(np.mean(np.log(gene_counts + 1), axis=1))
         for i in range(gene_counts.shape[1]):
             idx = gene_counts[:, i] > 0
+            ### a sample without any counts has no size factor
+            if not np.any(idx):
+                size_factors.append(np.nan)
+                continue
             size_factors.append(np.median(gene_counts[idx, i] / gmean[idx]))
     elif kind == 'tc': # total count
         for i in range(gene_counts.shape[1]):

@@ -25,6 +25,16 @@ import multiprocessing as mp
 
 from .helpers import log_progress, decodeUTF8, codeUTF8, init_worker
 
+
+class TestingSkipped(Exception):
+    """The current event type cannot be tested; the message says why."""
+    __test__ = False
+
+
+def _samples_without_size_factor(sf, samples):
+    """Names of the samples whose size factor could not be estimated (no counts)."""
+    return [samples[i] for i in np.where(~np.isfinite(sf) | (sf <= 0))[0]]
+
 TIME0 = time.time()
 
 def _match_samples(query, samples, fname):
@@ -595,6 +605,10 @@ def spladder_test(options):
 
     ### estimate size factors for library size normalization
     sf_ge = get_size_factors(gene_counts, options)
+    no_sf = _samples_without_size_factor(sf_ge, gene_samples)
+    if len(no_sf) > 0:
+        sys.stderr.write('\nERROR: %i sample(s) have no gene expression counts, so they cannot be normalized: %s\nPlease check their alignments and remove them from the conditions.\n\n' % (len(no_sf), ', '.join(no_sf)))
+        sys.exit(1)
 
     ### handle outliers (mask with capped value)
     if options.cap_exp_outliers:
@@ -655,6 +669,10 @@ def spladder_test(options):
 
         ### estimate size factors
         sf_ev = get_size_factors(np.vstack(cov), options)
+        no_sf = _samples_without_size_factor(sf_ev, gene_samples)
+        if len(no_sf) > 0:
+            print('SKIPPING: %i sample(s) have no counts for any %s event, so they cannot be normalized: %s\n' % (len(no_sf), event_type, ', '.join(no_sf)), file=sys.stderr)
+            continue
 
         sf = np.r_[sf_ev, sf_ge]
         #sf = np.r_[sf_ge, sf_ge]
