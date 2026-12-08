@@ -534,6 +534,19 @@ An event is tested if at least one of its isoforms passes all filters. If both i
 the larger of the two p-values is reported. Events that pass the coverage filter but are not tested
 are reported with p-value ``nan`` and are not counted in the multiple testing correction.
 
+Few events or samples without counts
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The dispersion of each isoform is shrunk towards a trend that is fitted over all isoforms of the
+event type. If too few isoforms have a dispersion estimate to fit this trend, a constant trend (the
+median of the estimates) is used instead and a warning is printed. If no isoform of an event type
+has a dispersion estimate, that event type is skipped with a message and testing continues with the
+next one.
+
+Samples are normalized with size factors, which cannot be computed for a sample without counts. If
+a sample has no gene expression counts at all, testing stops with an error that names the sample;
+this usually points to a problem with its alignment, and the sample should be removed from the
+conditions. If a sample has no counts for any event of one type, that event type is skipped.
+
 If several compute cores are available, the computation of the testing can be accelerated by
 allowing parallel access. If 4 cores should be used::
 

@@ -179,8 +179,7 @@ def estimate_dispersion(gene_counts, matrix, sf, options, event_type):
         (disp_raw, disp_raw_conv, _) = estimate_dispersion_chunk(gene_counts, matrix, sf, options, np.arange(gene_counts.shape[0]), log=options.verbose)
 
     if np.sum(disp_raw_conv) == 0:
-        print('\nERROR: None of the dispersion estimates converged. Exiting.', file=sys.stderr)
-        sys.exit(1)
+        raise TestingSkipped('none of the %i %s event isoforms has a converged dispersion estimate (events with too few counts are not estimated)' % (gene_counts.shape[0], event_type))
 
     if options.diagnose_plots:
         plot.mean_variance_plot(counts=gene_counts,
@@ -206,14 +205,27 @@ def fit_dispersion(counts, disp_raw, disp_conv, sf, options, dmatrix1, event_typ
     with np.errstate(invalid='ignore'):
         idx = np.where((disp_raw > lowerBound) & (disp_raw < upperBound))[0]
 
-    matrix = np.ones((idx.shape[0], 2), dtype='float')
-    matrix[:, 0] /= mean_count[idx].ravel()
+    ### the trend has two parameters; with fewer than two events between the
+    ### bounds (or a failed fit) it cannot be fitted, so use a constant trend:
+    ### the median of the converged raw estimates
+    Lambda = None
+    if idx.shape[0] >= 2:
+        matrix = np.ones((idx.shape[0], 2), dtype='float')
+        matrix[:, 0] /= mean_count[idx].ravel()
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        modGamma = sm.GLM(disp_raw[idx], matrix, family=sm.families.Gamma(sm.families.links.identity()))
-    res = modGamma.fit()
-    Lambda = res.params
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            modGamma = sm.GLM(disp_raw[idx], matrix, family=sm.families.Gamma(sm.families.links.identity()))
+            try:
+                Lambda = modGamma.fit().params
+            except ValueError:
+                Lambda = None
+        if Lambda is not None and not np.all(np.isfinite(Lambda)):
+            Lambda = None
+    if Lambda is None:
+        idx = index
+        Lambda = np.array([0.0, np.median(disp_raw[idx])])
+        warnings.warn('Too few %s events (%i with a converged dispersion estimate) to fit a dispersion trend; using a constant fitted dispersion of %.3g' % (event_type, index.shape[0], Lambda[1]))
 
     disp_fitted = disp_raw.copy()
     ok_idx = np.where(~np.isnan(disp_fitted))[0]
@@ -767,7 +779,11 @@ def spladder_test(options):
                 print('Consider %i unique event splice forms for testing' % u_idx.shape[0])
 
         ### run testing
-        (pvals, cov_used, disp_raw_used, disp_adj_used) = run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx)
+        try:
+            (pvals, cov_used, disp_raw_used, disp_adj_used) = run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx)
+        except TestingSkipped as e:
+            print('SKIPPING: %s events cannot be tested: %s\n' % (event_type, e), file=sys.stderr)
+            continue
         pvals_adj = adj_pval(pvals, options)
 
         ### compute means and fold changes
