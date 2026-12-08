@@ -382,7 +382,7 @@ def test_count_chunk(gene_counts, disp_adj, sf, dmatrix0, dmatrix1, options, tes
             #traceback.print_exc(file=sys.stderr)
             continue
 
-        pval[i] = 1 - chi2.cdf(result0.deviance - result1.deviance, dmatrix1.shape[1] - dmatrix0.shape[1])
+        pval[i] = chi2.sf(result0.deviance - result1.deviance, dmatrix1.shape[1] - dmatrix0.shape[1])
 
     if log:
         log_progress(idx.shape[0], idx.shape[0])
