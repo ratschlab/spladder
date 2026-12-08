@@ -21,7 +21,7 @@ class Gene:
         if strand in ['+', '-']:
             self.strand = strand
         else:
-            warnings.warn('WARNING: strand of gene was provided as %s - automatically set to +') % str(strand)
+            warnings.warn('strand of gene %s was provided as %s - automatically set to +' % (name, str(strand)))
             self.strand = '+'
         self.transcripts = []
         self.source = source
