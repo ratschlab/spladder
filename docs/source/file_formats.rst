@@ -272,8 +272,10 @@ following information:
 #. *alt_usage* -- list of binary values, indicating alternative usage of each exon (same order as in exon_pos)
 #. *gene_id* -- ID of gene
 #. *gene_name* -- Name of gene
-#. *p_val* -- raw p-value from differential test
-#. *p_val_adj* -- adjusted p-value from differential test
+#. *p_val* -- raw p-value from differential test; ``nan`` if the event was not tested (see
+   :ref:`test filters <test_filters>`)
+#. *p_val_adj* -- adjusted p-value from differential test; ``nan`` if the event was not tested.
+   Events that were not tested do not count towards the multiple testing correction.
 #. *dPSI* -- delta PSI (absolute difference between mean-PSI of group A and mean-PSI of group B)
 #. *mean_event_count_A* -- mean support for tested splice path in group A
 #. *mean_event_count_B* -- mean support for tested splice path in group B

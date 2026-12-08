@@ -528,7 +528,8 @@ def run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx, r_id
     cov_used = np.array([cov[i, :] if m_idx[i] == 0 else cov[i + offset, :] for i in range(pvals.shape[0])], dtype=cov.dtype)
     disp_raw_used = np.array([disp_raw[i] if m_idx[i] == 0 else disp_raw[i + offset] for i in range(pvals.shape[0])], dtype=disp_raw.dtype)
     disp_adj_used = np.array([disp_adj[i] if m_idx[i] == 0 else disp_adj[i + offset] for i in range(pvals.shape[0])], dtype=disp_adj.dtype)
-    pvals[np.isnan(pvals)] = 1
+    ### events that were not tested keep p-value NaN and are excluded from
+    ### multiple testing correction
     pvals[pvals > 1] = 1
 
     return (pvals, cov_used, disp_raw_used, disp_adj_used)
