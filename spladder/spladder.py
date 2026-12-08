@@ -86,6 +86,9 @@ def parse_options(argv):
     graph.add_argument('--re-infer-sg', dest='infer_sg', action='store_true', help='re-infer splice graph [off] (advanced)', default=False)
     graph.add_argument('--no-re-infer-sg', dest='infer_sg', action='store_false', default=False)
     graph.add_argument('--validate-sg-count', dest='sg_min_edge_count', metavar='INT', type=int, help='number of samples supporting an edge for it to be kept [min(10, #samples)]', default=10)
+    intron_strand = graph.add_mutually_exclusive_group()
+    intron_strand.add_argument('--introns-unstranded', dest='introns_unstranded', action='store_true', help='use all spliced alignments for augmenting genes on either strand, ignoring the XS tag [off]', default=False)
+    intron_strand.add_argument('--use-unoriented-introns', dest='use_unoriented_introns', action='store_true', help='also use spliced alignments without XS tag for augmenting minus strand genes (by default they are only used for plus strand genes); alignments with XS tag are only used for genes on that strand [off]', default=False)
 
     splice = parser_build.add_argument_group('AS EVENT EXTRACTION')
     splice.add_argument('--event-types', dest='event_types', metavar='STRING', help='list of alternative splicing events to extract [exon_skip,intron_retention,alt_3prime,alt_5prime,mult_exon_skip,mutex_exons]', default='exon_skip,intron_retention,alt_3prime,alt_5prime,mult_exon_skip,mutex_exons')

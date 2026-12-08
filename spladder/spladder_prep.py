@@ -70,6 +70,7 @@ def prep_sparse_bam_filtered(options):
                     OUT.create_dataset(name=(chrm + '_reads_shp'), data=tmp[1].shape)
                     OUT.create_dataset(name=(chrm + '_introns_m'), data=tmp[2], compression='gzip')
                     OUT.create_dataset(name=(chrm + '_introns_p'), data=tmp[3], compression='gzip')
+                    OUT.create_dataset(name=(chrm + '_introns_u'), data=tmp[4], compression='gzip')
             OUT.close()
         elif options.verbose:
             print('Filtered sparse BAM representation for %s already exists.' % bfn, file=sys.stdout)
@@ -108,6 +109,7 @@ def prep_sparse_bam_full(options):
                     OUT.create_dataset(name=(chrm + '_reads_shp'), data=tmp[1].shape)
                     OUT.create_dataset(name=(chrm + '_introns_m'), data=tmp[2], compression='gzip')
                     OUT.create_dataset(name=(chrm + '_introns_p'), data=tmp[3], compression='gzip')
+                    OUT.create_dataset(name=(chrm + '_introns_u'), data=tmp[4], compression='gzip')
             OUT.close()
         elif options.verbose:
             print('Sparse BAM representation for %s already exists.' % bfn, file=sys.stdout)
