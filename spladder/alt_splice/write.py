@@ -94,14 +94,14 @@ def write_events_txt(fn_out_txt, samples, events, fn_counts, event_idx=None, ann
                 if counts[j, 0] == 1:
                     fd.write('\t%.1f\t%.1f\t%.1f\t%i\t%i\t%i\t%.2f' % (counts[j, 1], counts[j, 2], counts[j, 3], counts[j, 4], counts[j, 5], counts[j, 6], psi[j]))
                 else:
-                    fd.write('\t-1\t-1\t-1\t-1\t-1')
+                    fd.write('\t-1' * 7)
         elif ev.event_type == 'intron_retention':
             fd.write('\t%i\t%i\t%i\t%i\t%i\t%i' % (ev.exons1[0, 0] + 1, ev.exons1[0, 1], ev.exons1[0, 1] + 1, ev.exons1[1, 0], ev.exons1[1, 0] + 1, ev.exons1[1, 1,]))
             for j in range(len(samples)):
                 if counts[j, 0] == 1:
                     fd.write('\t%.1f\t%.1f\t%.1f\t%i\t%.2f\t%.2f' % (counts[j, 1], counts[j, 2], counts[j, 3], counts[j, 4], counts[j, 5], psi[j]))
                 else:
-                    fd.write('\t-1\t-1\t-1\t-1')
+                    fd.write('\t-1' * 6)
         elif ev.event_type in ['alt_3prime', 'alt_5prime']:
             if np.all(ev.exons1[0, :] == ev.exons2[0, :]):
                 if ev.exons1[1, 0] < ev.exons2[1, 0]:
@@ -117,7 +117,7 @@ def write_events_txt(fn_out_txt, samples, events, fn_counts, event_idx=None, ann
                 if counts[j, 0]:
                     fd.write('\t%1.1f\t%1.1f\t%1.1f\t%i\t%i\t%.2f' % (counts[j, 1], counts[j, 2], counts[j, 3], counts[j, 4], counts[j, 5], psi[j]))
                 else:
-                    fd.write('\t-1\t-1\t-1\t-1\t-1')
+                    fd.write('\t-1' * 6)
         elif ev.event_type == 'mult_exon_skip':
             fd.write('\t%i\t%i' % (ev.exons2[0, 0] + 1, ev.exons2[0, 1]))
             starts = '%i' % (ev.exons2[1, 0] + 1)
@@ -130,14 +130,14 @@ def write_events_txt(fn_out_txt, samples, events, fn_counts, event_idx=None, ann
                 if counts[j, 0]:
                     fd.write('\t%.1f\t%.1f\t%.1f\t%i\t%i\t%i\t%i\t%i\t%.2f' % (counts[j, 1], counts[j, 2], counts[j, 3], counts[j, 4], counts[j, 7], counts[j, 8], counts[j, 5], counts[j, 6], psi[j]))
                 else:
-                    fd.write('\t-1\t-1\t-1\t-1\t-1\t-1\t-1\t-1')
+                    fd.write('\t-1' * 9)
         elif ev.event_type == 'mutex_exons':
             fd.write('\t%i\t%i\t%i\t%i\t%i\t%i\t%i\t%i' % (ev.exons1[0, 0] + 1, ev.exons1[0, 1], ev.exons1[1, 0] + 1, ev.exons1[1, 1], ev.exons2[1, 0] + 1, ev.exons2[1, 1], ev.exons2[2, 0] + 1, ev.exons2[2, 1]))
             for j in range(len(samples)):
                 if counts[j, 0] == 1:
                     fd.write('\t%.1f\t%.1f\t%.1f\t%.1f\t%i\t%i\t%i\t%i\t%.2f' % (counts[j, 1], counts[j, 2], counts[j, 3], counts[j, 4], counts[j, 5], counts[j, 6], counts[j, 7], counts[j, 8], psi[j]))
                 else:
-                    fd.write('\t-1\t-1\t-1\t-1\t-1\t-1\t-1\t-1\t-1')
+                    fd.write('\t-1' * 9)
         fd.write('\n')
         fd.flush()
     fd.close()
@@ -275,14 +275,14 @@ def write_events_tcga(fn_out, samples, events, fn_counts, event_idx=None):
                     confirmation = counts[j, 4] + counts[j, 5] + counts[j, 6]
                 elif events[i].event_type == 'mult_exon_skip':
                     num = counts[j, 4] + counts[j, 7] + counts[j, 5]
-                    denom = counts[j, 4] + counts[j, 7] + counts[j, 5] + ((2 + counts[j, 8]) * counts[j, 6]) 
+                    denom = counts[j, 4] + counts[j, 7] + counts[j, 5] + ((counts[j, 8] + 1) * counts[j, 6])
                     confirmation = counts[j, 4] + counts[j, 7] + counts[j, 5] + counts[j, 6]
                 elif events[i].event_type == 'intron_retention':
-                    num = counts[j, 4]
-                    denom = 1
-                    confirmation = num
+                    num = counts[j, 2] # intron cov
+                    denom = counts[j, 2] + counts[j, 4] # intron cov + intron conf
+                    confirmation = denom
                 elif events[i].event_type == 'mutex_exons':
-                    num = counts[j, 5] + counts[j, 6]
+                    num = counts[j, 6] + counts[j, 8] # e1e3_conf + e3e4_conf (isoform 2)
                     denom = counts[j, 5] + counts[j, 6] + counts[j, 7] + counts[j, 8]
                     confirmation = denom
                 else:
@@ -321,8 +321,8 @@ def write_events_gff3(fn_out_gff3, events, idx=None, as_gtf=False):
         start_pos = ev.exons1[0, 0]
         stop_pos = ev.exons1[-1, -1]
 
-        ### assert that first isoform is always the shorter one
-        assert(np.sum(ev.exons1[:, 1] - ev.exons1[:, 0]) <= np.sum(ev.exons2[:, 1] - ev.exons2[:, 0]))
+        ### assert that first isoform is always the shorter one (mutex exons follow genomic order)
+        assert ev.event_type == 'mutex_exons' or (np.sum(ev.exons1[:, 1] - ev.exons1[:, 0]) <= np.sum(ev.exons2[:, 1] - ev.exons2[:, 0]))
 
         name = '%s.%i' % (ev.event_type, ev.id)
         
@@ -369,8 +369,8 @@ def write_events_structured(fn_out_struc, events, fn_counts, idx=None):
 
     ### load data from count hdf5
     IN = h5py.File(fn_counts, 'r')
-    samples = IN['samples'][:]
-    
+    samples = [x.decode('utf-8') if isinstance(x, bytes) else x for x in IN['samples'][:]]
+
     ### load gene structure
     for i in idx:
 
@@ -383,7 +383,7 @@ def write_events_structured(fn_out_struc, events, fn_counts, idx=None):
 
         name = '%s.%i' % (ev.event_type, ev.id)
 
-        print('%s\tundefined\t%s\t%i\t%i\t.\t%c\t.\tgene_id "%s"; transcript_id "%s"; gene_name "%s"; is_annotated "%i";' % (ev.chr, ev.event_type, start_pos, stop_pos, ev.strand, name, name, gene_name, ev.annotated), end='', file=fd_out)
+        print('%s\tundefined\t%s\t%i\t%i\t.\t%c\t.\tgene_id "%s"; transcript_id "%s"; gene_name "%s"; is_annotated "%i";' % (ev.chr, ev.event_type, start_pos + 1, stop_pos, ev.strand, name, name, gene_name, ev.annotated), end='', file=fd_out)
         ### handle + strand
         if ev.strand == '+':
             if ev.event_type == 'exon_skip':
@@ -394,7 +394,7 @@ def write_events_structured(fn_out_struc, events, fn_counts, idx=None):
                 if np.all(ev.exons1[0, :] == ev.exons2[0, :]):
                     struc = '1-,2-'
                     flanks = '%i^,%i^' % (ev.exons1[0, 1], min(ev.exons1[-1, 1], ev.exons2[-1, 1]))
-                    schain = '%i-,%i-' % (min(ev.exons1[-1, 0] + 1, ev.exons2[-1, 0]) + 1, max(ev.exons1[-1, 0], ev.exons2[-1, 0]) + 1)
+                    schain = '%i-,%i-' % (min(ev.exons1[-1, 0], ev.exons2[-1, 0]) + 1, max(ev.exons1[-1, 0], ev.exons2[-1, 0]) + 1)
                 elif np.all(ev.exons1[-1, :] == ev.exons2[-1, :]):
                     struc = '1^,2^'
                     flanks = '%i-,%i-' % (max(ev.exons1[0, 0], ev.exons2[0, 0]) + 1, ev.exons1[-1, 0] + 1)
@@ -403,7 +403,7 @@ def write_events_structured(fn_out_struc, events, fn_counts, idx=None):
                     raise Exception("Misconfigured alt-prime event detected")
             elif ev.event_type == 'intron_retention':
                 struc = '0,1^2-'
-                flanks = '%i-,%i^' % (ev.exons2[0, 1] + 1, ev.exons2[0, 1])
+                flanks = '%i-,%i^' % (ev.exons2[0, 0] + 1, ev.exons2[0, 1])
                 schain = ',%i^%i-' % (ev.exons1[0, 1], ev.exons1[1, 0] + 1)
             elif ev.event_type == 'mutex_exons':
                 struc = '1-2^,3-4^'
@@ -476,8 +476,8 @@ def write_events_bed(fn_out_bed, events, idx=None):
         start_pos = ev.exons1[0, 0]
         stop_pos = ev.exons1[-1, -1]
 
-        ### assert that first isoform is always the shorter one
-        assert(np.sum(ev.exons1[:, 1] - ev.exons1[:, 0]) <= np.sum(ev.exons2[:, 1] - ev.exons2[:, 0]))
+        ### assert that first isoform is always the shorter one (mutex exons follow genomic order)
+        assert ev.event_type == 'mutex_exons' or (np.sum(ev.exons1[:, 1] - ev.exons1[:, 0]) <= np.sum(ev.exons2[:, 1] - ev.exons2[:, 0]))
 
         name = '%s.%i' % (ev.event_type, ev.id)
 
@@ -496,18 +496,19 @@ def write_events_bed(fn_out_bed, events, idx=None):
             block_lens.append(str(ev.exons1[1, 0] - ev.exons1[0, 1]))
             block_starts.append(str(ev.exons1[1, 0] - start_pos))
             block_lens.append(str(ev.exons1[1, 1] - ev.exons1[1, 0]))
-        elif ev.event_type == 'alt_3prime':
+        elif ev.event_type in ['alt_3prime', 'alt_5prime']:
+            tag = 'AA' if ev.event_type == 'alt_3prime' else 'AD'
             if np.all(ev.exons1[0, :] == ev.exons2[0, :]):
                 block_starts.append('0')
                 block_lens.append(str(ev.exons1[0, 1] - ev.exons1[0, 0]))
                 if ev.exons2[1, 0] < ev.exons1[1, 0]:
-                    event_id = 'AA-AA-%i-%i.0[L]' % (ev.exons2[1, 0], ev.exons1[1, 0])
+                    event_id = '%s-%s-%i-%i.0[L]' % (tag, tag, ev.exons2[1, 0], ev.exons1[1, 0])
                     block_starts.append(str(ev.exons2[1, 0] - start_pos))
                     block_lens.append(str(ev.exons1[1, 0] - ev.exons2[1, 0]))
                     block_starts.append(str(ev.exons1[1, 0] - start_pos))
                     block_lens.append(str(ev.exons1[1, 1] - ev.exons1[1, 0]))
                 else:
-                    event_id = 'AA-AA-%i-%i.0[L]' % (ev.exons1[1, 0], ev.exons2[1, 0])
+                    event_id = '%s-%s-%i-%i.0[L]' % (tag, tag, ev.exons1[1, 0], ev.exons2[1, 0])
                     block_starts.append(str(ev.exons1[1, 0] - start_pos))
                     block_lens.append(str(ev.exons2[1, 0] - ev.exons1[1, 0]))
                     block_starts.append(str(ev.exons2[1, 0] - start_pos))
@@ -515,42 +516,12 @@ def write_events_bed(fn_out_bed, events, idx=None):
             else:
                 block_starts.append('0')
                 if ev.exons1[0, 1] < ev.exons2[0, 1]:
-                    event_id = 'AA-AA-%i-%i.0[L]' % (ev.exons1[0, 1], ev.exons2[0, 1])
+                    event_id = '%s-%s-%i-%i.0[L]' % (tag, tag, ev.exons1[0, 1], ev.exons2[0, 1])
                     block_lens.append(str(ev.exons1[0, 1] - ev.exons1[0, 0]))
                     block_starts.append(str(ev.exons1[0, 1] - start_pos))
                     block_lens.append(str(ev.exons2[0, 1] - ev.exons1[0, 1]))
                 else:
-                    event_id = 'AA-AA-%i-%i.0[L]' % (ev.exons2[0, 1], ev.exons1[0, 1])
-                    block_lens.append(str(ev.exons2[0, 1] - ev.exons2[0, 0]))
-                    block_starts.append(str(ev.exons2[0, 1] - start_pos))
-                    block_lens.append(str(ev.exons1[0, 1] - ev.exons2[0, 1]))
-                block_starts.append(str(ev.exons1[1, 0] - start_pos))
-                block_lens.append(str(ev.exons1[1, 1] - ev.exons1[1, 0]))
-        elif ev.event_type == 'alt_5prime':
-            if np.all(ev.exons1[0, :] == ev.exons2[0, :]):
-                block_starts.append('0')
-                block_lens.append(str(ev.exons1[0, 1] - ev.exons1[0, 0]))
-                if ev.exons1[1, 0] > ev.exons2[1, 0]:
-                    event_id = 'AD-AD-%i-%i.0[L]' % (ev.exons2[1, 0], ev.exons1[1, 0])
-                    block_starts.append(str(ev.exons2[1, 0] - start_pos))
-                    block_lens.append(str(ev.exons1[1, 0] - ev.exons2[1, 0]))
-                    block_starts.append(str(ev.exons2[1, 0] - start_pos))
-                    block_lens.append(str(ev.exons2[1, 1] - ev.exons2[1, 0]))
-                else:
-                    event_id = 'AD-AD-%i-%i.0[L]' % (ev.exons1[1, 0], ev.exons2[1, 0])
-                    block_starts.append(str(ev.exons1[1, 0] - start_pos))
-                    block_lens.append(str(ev.exons2[1, 0] - ev.exons1[1, 0]))
-                    block_starts.append(str(ev.exons1[1, 0] - start_pos))
-                    block_lens.append(str(ev.exons1[1, 1] - ev.exons1[1, 0]))
-            else:
-                block_starts.append('0')
-                if ev.exons1[0, 1] < ev.exons2[0, 1]:
-                    event_id = 'AD-AD-%i-%i.0[L]' % (ev.exons1[0, 1], ev.exons2[0, 1])
-                    block_lens.append(str(ev.exons1[0, 1] - ev.exons1[0, 0]))
-                    block_starts.append(str(ev.exons1[0, 1] - start_pos))
-                    block_lens.append(str(ev.exons2[0, 1] - ev.exons1[0, 1]))
-                else:
-                    event_id = 'AD-AD-%i-%i.0[L]' % (ev.exons2[0, 1], ev.exons1[0, 1])
+                    event_id = '%s-%s-%i-%i.0[L]' % (tag, tag, ev.exons2[0, 1], ev.exons1[0, 1])
                     block_lens.append(str(ev.exons2[0, 1] - ev.exons2[0, 0]))
                     block_starts.append(str(ev.exons2[0, 1] - start_pos))
                     block_lens.append(str(ev.exons1[0, 1] - ev.exons2[0, 1]))
