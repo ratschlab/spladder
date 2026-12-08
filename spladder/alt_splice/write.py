@@ -94,14 +94,14 @@ def write_events_txt(fn_out_txt, samples, events, fn_counts, event_idx=None, ann
                 if counts[j, 0] == 1:
                     fd.write('\t%.1f\t%.1f\t%.1f\t%i\t%i\t%i\t%.2f' % (counts[j, 1], counts[j, 2], counts[j, 3], counts[j, 4], counts[j, 5], counts[j, 6], psi[j]))
                 else:
-                    fd.write('\t-1\t-1\t-1\t-1\t-1')
+                    fd.write('\t-1' * 7)
         elif ev.event_type == 'intron_retention':
             fd.write('\t%i\t%i\t%i\t%i\t%i\t%i' % (ev.exons1[0, 0] + 1, ev.exons1[0, 1], ev.exons1[0, 1] + 1, ev.exons1[1, 0], ev.exons1[1, 0] + 1, ev.exons1[1, 1,]))
             for j in range(len(samples)):
                 if counts[j, 0] == 1:
                     fd.write('\t%.1f\t%.1f\t%.1f\t%i\t%.2f\t%.2f' % (counts[j, 1], counts[j, 2], counts[j, 3], counts[j, 4], counts[j, 5], psi[j]))
                 else:
-                    fd.write('\t-1\t-1\t-1\t-1')
+                    fd.write('\t-1' * 6)
         elif ev.event_type in ['alt_3prime', 'alt_5prime']:
             if np.all(ev.exons1[0, :] == ev.exons2[0, :]):
                 if ev.exons1[1, 0] < ev.exons2[1, 0]:
@@ -117,7 +117,7 @@ def write_events_txt(fn_out_txt, samples, events, fn_counts, event_idx=None, ann
                 if counts[j, 0]:
                     fd.write('\t%1.1f\t%1.1f\t%1.1f\t%i\t%i\t%.2f' % (counts[j, 1], counts[j, 2], counts[j, 3], counts[j, 4], counts[j, 5], psi[j]))
                 else:
-                    fd.write('\t-1\t-1\t-1\t-1\t-1')
+                    fd.write('\t-1' * 6)
         elif ev.event_type == 'mult_exon_skip':
             fd.write('\t%i\t%i' % (ev.exons2[0, 0] + 1, ev.exons2[0, 1]))
             starts = '%i' % (ev.exons2[1, 0] + 1)
@@ -130,14 +130,14 @@ def write_events_txt(fn_out_txt, samples, events, fn_counts, event_idx=None, ann
                 if counts[j, 0]:
                     fd.write('\t%.1f\t%.1f\t%.1f\t%i\t%i\t%i\t%i\t%i\t%.2f' % (counts[j, 1], counts[j, 2], counts[j, 3], counts[j, 4], counts[j, 7], counts[j, 8], counts[j, 5], counts[j, 6], psi[j]))
                 else:
-                    fd.write('\t-1\t-1\t-1\t-1\t-1\t-1\t-1\t-1')
+                    fd.write('\t-1' * 9)
         elif ev.event_type == 'mutex_exons':
             fd.write('\t%i\t%i\t%i\t%i\t%i\t%i\t%i\t%i' % (ev.exons1[0, 0] + 1, ev.exons1[0, 1], ev.exons1[1, 0] + 1, ev.exons1[1, 1], ev.exons2[1, 0] + 1, ev.exons2[1, 1], ev.exons2[2, 0] + 1, ev.exons2[2, 1]))
             for j in range(len(samples)):
                 if counts[j, 0] == 1:
                     fd.write('\t%.1f\t%.1f\t%.1f\t%.1f\t%i\t%i\t%i\t%i\t%.2f' % (counts[j, 1], counts[j, 2], counts[j, 3], counts[j, 4], counts[j, 5], counts[j, 6], counts[j, 7], counts[j, 8], psi[j]))
                 else:
-                    fd.write('\t-1\t-1\t-1\t-1\t-1\t-1\t-1\t-1\t-1')
+                    fd.write('\t-1' * 9)
         fd.write('\n')
         fd.flush()
     fd.close()
