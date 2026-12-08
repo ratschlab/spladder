@@ -209,6 +209,15 @@ def fit_dispersion(counts, disp_raw, disp_conv, sf, options, dmatrix1, event_typ
     ok_idx = np.where(~np.isnan(disp_fitted))[0]
     disp_fitted[ok_idx] = Lambda[0] / mean_count[ok_idx] + Lambda[1]
 
+    ### the identity link does not constrain the trend to positive values;
+    ### a non-positive dispersion is undefined, so clamp it to the smallest
+    ### raw dispersion used for the fit
+    neg_idx = np.where(disp_fitted <= 0)[0]
+    if neg_idx.shape[0] > 0:
+        min_disp = max(lowerBound, 1e-8)
+        warnings.warn('The fitted dispersion trend is not positive for %i of %i %s events; setting their fitted dispersion to %.3g' % (neg_idx.shape[0], ok_idx.shape[0], event_type, min_disp))
+        disp_fitted[neg_idx] = min_disp
+
     if np.sum(disp_fitted[ok_idx] > 0) > 0:
         print("Found dispersion fit")
 
