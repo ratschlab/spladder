@@ -282,6 +282,18 @@ def test_end_to_end_testing(test_id, tmpdir):
 
     ### check that files are identical
     _check_files_testing(os.path.join(result_dir, 'testing'), os.path.join(out_dir, 'testing'), suffixes=['*.tsv'])
+
+    ### too few mutex_exons events for a dispersion trend: testing must still finish
+    ### (constant fitted dispersion) instead of failing in the trend fit
+    my_args = ['spladder', 'test', '-o', out_dir, '--readlen', '50',
+               '--event-types', 'mutex_exons', '--dpsi', '0.0', '--out-tag', 'mutex',
+               '-a', bamsA, '-b', bamsB]
+    with pytest.warns(UserWarning, match='Too few mutex_exons events'):
+        spladder.main(my_args)
+    with open(os.path.join(out_dir, 'testing_mutex', 'test_results_C3_mutex_exons.tsv')) as fh:
+        rows = [l.rstrip('\n').split('\t') for l in fh][1:]
+    assert len(rows) == 1
+    assert 0 <= float(rows[0][6]) <= 1
     #_check_files_testing(os.path.join(result_dir, 'testing', 'plots'), os.path.join(out_dir, 'testing', 'plots'), suffixes=['*.pdf'])
 
 

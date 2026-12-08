@@ -14,6 +14,7 @@ from scipy.special import polygamma
 from scipy.stats import chi2,nbinom,scoreatpercentile
 import numpy.random as npr
 import hashlib
+import glob
 
 from .alt_splice import quantify
 from .count import get_size_factors
@@ -24,6 +25,16 @@ from .viz import diagnose as plot
 import multiprocessing as mp
 
 from .helpers import log_progress, decodeUTF8, codeUTF8, init_worker
+
+
+class TestingSkipped(Exception):
+    """The current event type cannot be tested; the message says why."""
+    __test__ = False
+
+
+def _samples_without_size_factor(sf, samples):
+    """Names of the samples whose size factor could not be estimated (no counts)."""
+    return [samples[i] for i in np.where(~np.isfinite(sf) | (sf <= 0))[0]]
 
 TIME0 = time.time()
 
@@ -169,8 +180,7 @@ def estimate_dispersion(gene_counts, matrix, sf, options, event_type):
         (disp_raw, disp_raw_conv, _) = estimate_dispersion_chunk(gene_counts, matrix, sf, options, np.arange(gene_counts.shape[0]), log=options.verbose)
 
     if np.sum(disp_raw_conv) == 0:
-        print('\nERROR: None of the dispersion estimates converged. Exiting.', file=sys.stderr)
-        sys.exit(1)
+        raise TestingSkipped('none of the %i %s event isoforms has a converged dispersion estimate (events with too few counts are not estimated)' % (gene_counts.shape[0], event_type))
 
     if options.diagnose_plots:
         plot.mean_variance_plot(counts=gene_counts,
@@ -196,14 +206,27 @@ def fit_dispersion(counts, disp_raw, disp_conv, sf, options, dmatrix1, event_typ
     with np.errstate(invalid='ignore'):
         idx = np.where((disp_raw > lowerBound) & (disp_raw < upperBound))[0]
 
-    matrix = np.ones((idx.shape[0], 2), dtype='float')
-    matrix[:, 0] /= mean_count[idx].ravel()
+    ### the trend has two parameters; with fewer than two events between the
+    ### bounds (or a failed fit) it cannot be fitted, so use a constant trend:
+    ### the median of the converged raw estimates
+    Lambda = None
+    if idx.shape[0] >= 2:
+        matrix = np.ones((idx.shape[0], 2), dtype='float')
+        matrix[:, 0] /= mean_count[idx].ravel()
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        modGamma = sm.GLM(disp_raw[idx], matrix, family=sm.families.Gamma(sm.families.links.identity()))
-    res = modGamma.fit()
-    Lambda = res.params
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            modGamma = sm.GLM(disp_raw[idx], matrix, family=sm.families.Gamma(sm.families.links.identity()))
+            try:
+                Lambda = modGamma.fit().params
+            except ValueError:
+                Lambda = None
+        if Lambda is not None and not np.all(np.isfinite(Lambda)):
+            Lambda = None
+    if Lambda is None:
+        idx = index
+        Lambda = np.array([0.0, np.median(disp_raw[idx])])
+        warnings.warn('Too few %s events (%i with a converged dispersion estimate) to fit a dispersion trend; using a constant fitted dispersion of %.3g' % (event_type, index.shape[0], Lambda[1]))
 
     disp_fitted = disp_raw.copy()
     ok_idx = np.where(~np.isnan(disp_fitted))[0]
@@ -550,11 +573,6 @@ def spladder_test(options):
     options = settings.parse_args(options, identity='test')
     options.use_exon_counts = False
 
-    ### make sure spladder has been run in the correct mode
-    if not os.path.exists(os.path.join(options.outdir, 'spladder', 'genes_graph_conf%i.merge_graphs.pickle' % options.confidence)):
-        sys.stderr.write('\nERROR: Testing mode can only be run on SplAdder outputs generated using the default merging strategy: --merge-strat merge_graphs\n\n')
-        sys.exit(1)
-
     non_alt_tag = ''
     if options.non_alt_norm:
         non_alt_tag = '.non_alt'
@@ -582,6 +600,17 @@ def spladder_test(options):
     options.fname_count_in = os.path.join(options.outdir, 'spladder', 'genes_graph_conf%i.%s%s.count.hdf5' % (options.confidence, options.merge, val_tag))
     options.fname_exp_hdf5 = os.path.join(options.outdir, 'spladder', 'genes_graph_conf%i.%s%s.gene_exp.hdf5' % (options.confidence, options.merge, val_tag))
 
+    ### make sure spladder build has been run with matching settings
+    if not os.path.exists(options.fname_exp_hdf5):
+        found = sorted(glob.glob(os.path.join(options.outdir, 'spladder', 'genes_graph_conf*.gene_exp.hdf5')))
+        sys.stderr.write('\nERROR: Could not find the gene expression file %s\n' % options.fname_exp_hdf5)
+        sys.stderr.write('Its name follows from --confidence (%i), --merge-strat (%s) and --validate-sg (%s), which must match the settings of spladder build.\n' % (options.confidence, options.merge, 'on' if options.validate_sg else 'off'))
+        if len(found) > 0:
+            sys.stderr.write('Files found in %s:\n  %s\n\n' % (os.path.join(options.outdir, 'spladder'), '\n  '.join([os.path.basename(x) for x in found])))
+        else:
+            sys.stderr.write('No gene expression files were found in %s. Please run spladder build with this output directory first.\n\n' % os.path.join(options.outdir, 'spladder'))
+        sys.exit(1)
+
     condition_samples = np.r_[np.array(options.conditionA), np.array(options.conditionB)]
     if options.verbose:
         print('Loading expression counts from %s' % options.fname_exp_hdf5)
@@ -595,6 +624,10 @@ def spladder_test(options):
 
     ### estimate size factors for library size normalization
     sf_ge = get_size_factors(gene_counts, options)
+    no_sf = _samples_without_size_factor(sf_ge, gene_samples)
+    if len(no_sf) > 0:
+        sys.stderr.write('\nERROR: %i sample(s) have no gene expression counts, so they cannot be normalized: %s\nPlease check their alignments and remove them from the conditions.\n\n' % (len(no_sf), ', '.join(no_sf)))
+        sys.exit(1)
 
     ### handle outliers (mask with capped value)
     if options.cap_exp_outliers:
@@ -624,6 +657,9 @@ def spladder_test(options):
         options.fname_events = os.path.join(options.outdir, 'merge_graphs_%s_C%i.pickle' % (event_type, options.confidence))
 
         ### check whether we have any events at all
+        if not os.path.exists(options.fname_event_counts):
+            print('SKIPPING: no %s event counts found (%s); run spladder build with --event-types including %s\n' % (event_type, options.fname_event_counts, event_type), file=sys.stderr)
+            continue
         with h5py.File(options.fname_event_counts, 'r') as IN:
             if not 'conf_idx' in IN:
                 print('SKIPPING: no events of type %s available for testing in file %s\n' % (event_type, options.fname_event_counts), file=sys.stderr)
@@ -655,6 +691,10 @@ def spladder_test(options):
 
         ### estimate size factors
         sf_ev = get_size_factors(np.vstack(cov), options)
+        no_sf = _samples_without_size_factor(sf_ev, gene_samples)
+        if len(no_sf) > 0:
+            print('SKIPPING: %i sample(s) have no counts for any %s event, so they cannot be normalized: %s\n' % (len(no_sf), event_type, ', '.join(no_sf)), file=sys.stderr)
+            continue
 
         sf = np.r_[sf_ev, sf_ge]
         #sf = np.r_[sf_ge, sf_ge]
@@ -749,7 +789,11 @@ def spladder_test(options):
                 print('Consider %i unique event splice forms for testing' % u_idx.shape[0])
 
         ### run testing
-        (pvals, cov_used, disp_raw_used, disp_adj_used) = run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx)
+        try:
+            (pvals, cov_used, disp_raw_used, disp_adj_used) = run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx)
+        except TestingSkipped as e:
+            print('SKIPPING: %s events cannot be tested: %s\n' % (event_type, e), file=sys.stderr)
+            continue
         pvals_adj = adj_pval(pvals, options)
 
         ### compute means and fold changes
