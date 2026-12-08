@@ -496,18 +496,19 @@ def write_events_bed(fn_out_bed, events, idx=None):
             block_lens.append(str(ev.exons1[1, 0] - ev.exons1[0, 1]))
             block_starts.append(str(ev.exons1[1, 0] - start_pos))
             block_lens.append(str(ev.exons1[1, 1] - ev.exons1[1, 0]))
-        elif ev.event_type == 'alt_3prime':
+        elif ev.event_type in ['alt_3prime', 'alt_5prime']:
+            tag = 'AA' if ev.event_type == 'alt_3prime' else 'AD'
             if np.all(ev.exons1[0, :] == ev.exons2[0, :]):
                 block_starts.append('0')
                 block_lens.append(str(ev.exons1[0, 1] - ev.exons1[0, 0]))
                 if ev.exons2[1, 0] < ev.exons1[1, 0]:
-                    event_id = 'AA-AA-%i-%i.0[L]' % (ev.exons2[1, 0], ev.exons1[1, 0])
+                    event_id = '%s-%s-%i-%i.0[L]' % (tag, tag, ev.exons2[1, 0], ev.exons1[1, 0])
                     block_starts.append(str(ev.exons2[1, 0] - start_pos))
                     block_lens.append(str(ev.exons1[1, 0] - ev.exons2[1, 0]))
                     block_starts.append(str(ev.exons1[1, 0] - start_pos))
                     block_lens.append(str(ev.exons1[1, 1] - ev.exons1[1, 0]))
                 else:
-                    event_id = 'AA-AA-%i-%i.0[L]' % (ev.exons1[1, 0], ev.exons2[1, 0])
+                    event_id = '%s-%s-%i-%i.0[L]' % (tag, tag, ev.exons1[1, 0], ev.exons2[1, 0])
                     block_starts.append(str(ev.exons1[1, 0] - start_pos))
                     block_lens.append(str(ev.exons2[1, 0] - ev.exons1[1, 0]))
                     block_starts.append(str(ev.exons2[1, 0] - start_pos))
@@ -515,42 +516,12 @@ def write_events_bed(fn_out_bed, events, idx=None):
             else:
                 block_starts.append('0')
                 if ev.exons1[0, 1] < ev.exons2[0, 1]:
-                    event_id = 'AA-AA-%i-%i.0[L]' % (ev.exons1[0, 1], ev.exons2[0, 1])
+                    event_id = '%s-%s-%i-%i.0[L]' % (tag, tag, ev.exons1[0, 1], ev.exons2[0, 1])
                     block_lens.append(str(ev.exons1[0, 1] - ev.exons1[0, 0]))
                     block_starts.append(str(ev.exons1[0, 1] - start_pos))
                     block_lens.append(str(ev.exons2[0, 1] - ev.exons1[0, 1]))
                 else:
-                    event_id = 'AA-AA-%i-%i.0[L]' % (ev.exons2[0, 1], ev.exons1[0, 1])
-                    block_lens.append(str(ev.exons2[0, 1] - ev.exons2[0, 0]))
-                    block_starts.append(str(ev.exons2[0, 1] - start_pos))
-                    block_lens.append(str(ev.exons1[0, 1] - ev.exons2[0, 1]))
-                block_starts.append(str(ev.exons1[1, 0] - start_pos))
-                block_lens.append(str(ev.exons1[1, 1] - ev.exons1[1, 0]))
-        elif ev.event_type == 'alt_5prime':
-            if np.all(ev.exons1[0, :] == ev.exons2[0, :]):
-                block_starts.append('0')
-                block_lens.append(str(ev.exons1[0, 1] - ev.exons1[0, 0]))
-                if ev.exons1[1, 0] > ev.exons2[1, 0]:
-                    event_id = 'AD-AD-%i-%i.0[L]' % (ev.exons2[1, 0], ev.exons1[1, 0])
-                    block_starts.append(str(ev.exons2[1, 0] - start_pos))
-                    block_lens.append(str(ev.exons1[1, 0] - ev.exons2[1, 0]))
-                    block_starts.append(str(ev.exons2[1, 0] - start_pos))
-                    block_lens.append(str(ev.exons2[1, 1] - ev.exons2[1, 0]))
-                else:
-                    event_id = 'AD-AD-%i-%i.0[L]' % (ev.exons1[1, 0], ev.exons2[1, 0])
-                    block_starts.append(str(ev.exons1[1, 0] - start_pos))
-                    block_lens.append(str(ev.exons2[1, 0] - ev.exons1[1, 0]))
-                    block_starts.append(str(ev.exons1[1, 0] - start_pos))
-                    block_lens.append(str(ev.exons1[1, 1] - ev.exons1[1, 0]))
-            else:
-                block_starts.append('0')
-                if ev.exons1[0, 1] < ev.exons2[0, 1]:
-                    event_id = 'AD-AD-%i-%i.0[L]' % (ev.exons1[0, 1], ev.exons2[0, 1])
-                    block_lens.append(str(ev.exons1[0, 1] - ev.exons1[0, 0]))
-                    block_starts.append(str(ev.exons1[0, 1] - start_pos))
-                    block_lens.append(str(ev.exons2[0, 1] - ev.exons1[0, 1]))
-                else:
-                    event_id = 'AD-AD-%i-%i.0[L]' % (ev.exons2[0, 1], ev.exons1[0, 1])
+                    event_id = '%s-%s-%i-%i.0[L]' % (tag, tag, ev.exons2[0, 1], ev.exons1[0, 1])
                     block_lens.append(str(ev.exons2[0, 1] - ev.exons2[0, 0]))
                     block_starts.append(str(ev.exons2[0, 1] - start_pos))
                     block_lens.append(str(ev.exons1[0, 1] - ev.exons2[0, 1]))
