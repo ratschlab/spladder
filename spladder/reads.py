@@ -456,11 +456,12 @@ def get_intron_list(genes, bam_fnames, options):
 
                 if options.sparse_bam:
                     if isinstance(bam_fnames, str):
-                        [intron_list_tmp] = add_reads_from_sparse_bam(gg[0], bam_fnames, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache, unstranded=options.introns_unstranded)
+                        [intron_list_tmp] = add_reads_from_sparse_bam(gg[0], bam_fnames, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache.setdefault(bam_fnames, dict()), unstranded=options.introns_unstranded)
                     else:
                         intron_list_tmp = None
+                        ### use one cache per alignment file (holding the current contig)
                         for fname in bam_fnames:
-                            [tmp_] = add_reads_from_sparse_bam(gg[0], fname, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache, unstranded=options.introns_unstranded)
+                            [tmp_] = add_reads_from_sparse_bam(gg[0], fname, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache.setdefault(fname, dict()), unstranded=options.introns_unstranded)
                             if intron_list_tmp is None:
                                 intron_list_tmp = tmp_
                             else:
@@ -470,10 +471,10 @@ def get_intron_list(genes, bam_fnames, options):
                         if len(bam_fnames) > 1:
                             intron_list_tmp = sort_rows(intron_list_tmp)
                             rm_idx = []
-                            for i in range(1, intron_list_tmp.shape[0]):
-                                if np.all(intron_list_tmp[i, :2] == intron_list_tmp[i-1, :2]):
-                                    intron_list_tmp[i, 2] += intron_list_tmp[i-1, 2]
-                                    rm_idx.append(i-1)
+                            for k in range(1, intron_list_tmp.shape[0]):
+                                if np.all(intron_list_tmp[k, :2] == intron_list_tmp[k-1, :2]):
+                                    intron_list_tmp[k, 2] += intron_list_tmp[k-1, 2]
+                                    rm_idx.append(k-1)
                             if len(rm_idx) > 0:
                                 k_idx = np.setdiff1d(np.arange(intron_list_tmp.shape[0]), rm_idx)
                                 intron_list_tmp = intron_list_tmp[k_idx, :]
@@ -560,7 +561,7 @@ def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=No
     if not re.search(r'\.[bB][aA][mM]$', fname) is None:
         infile = pysam.AlignmentFile(fname, 'rb')
     elif not re.search(r'\.[cC][rR][aA][mM]$', fname) is None:
-        infile = pysam.AlignmentFile(fname, 'rc', reference_filename=options.cram_ref, ignore_truncation=True)
+        infile = pysam.AlignmentFile(fname, 'rc', reference_filename=options.ref_genome, ignore_truncation=True)
     else:
         sys.stderr.write('Error: Unknown input alignment format for: %s\n' % fname)
         sys.exit(1)
@@ -593,7 +594,7 @@ def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=No
         for read in infile.fetch(chr_name, until_eof=True):
 
             ### check if we skip this reads
-            if filter_read(read, filter, spliced, mapped, strand, options.primary_only, options.var_aware, mm_tag=options.mm_tag):
+            if filter_read(read, filter, spliced, mapped, strand, options.primary_only, options.var_aware, no_mm=options.ignore_mismatches, mm_tag=options.mm_tag):
                 continue
             
             tags = dict(read.tags)

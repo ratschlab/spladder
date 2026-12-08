@@ -308,7 +308,7 @@ def insert_intron_retentions(genes, bam_fnames, options):
                     else:
                         tracks = None
                         for fname in bam_fnames:
-                            [tmp_] = add_reads_from_sparse_bam(gg, fname, contig, options.confidence, types=['exon_track'], filter=options.read_filter, cache=bam_cache, unstranded=True)
+                            [tmp_] = add_reads_from_sparse_bam(gg, fname, contig, options.confidence, types=['exon_track'], filter=options.read_filter, cache=bam_cache.setdefault(fname, dict()), unstranded=True)
                             if tracks is None:
                                 tracks = tmp_
                             else:
@@ -568,7 +568,7 @@ def insert_intron_edges(genes, bam_fnames, options):
                             else:
                                 tracks = None
                                 for fname in bam_fnames:
-                                    [tmp_] = add_reads_from_sparse_bam(gg, fname, gg.chr, options.confidence, types=['exon_track'], filter=options.read_filter, cache=bam_cache, unstranded=True)
+                                    [tmp_] = add_reads_from_sparse_bam(gg, fname, gg.chr, options.confidence, types=['exon_track'], filter=options.read_filter, cache=bam_cache.setdefault(fname, dict()), unstranded=True)
                                     if tracks is None:
                                         tracks = tmp_
                                     else:
@@ -664,7 +664,7 @@ def insert_intron_edges(genes, bam_fnames, options):
                             else:
                                 tracks = None
                                 for fname in bam_fnames:
-                                    [tmp_] = add_reads_from_sparse_bam(gg, fname, gg.chr, options.confidence, types=['exon_track'], filter=options.read_filter, cache=bam_cache, unstranded=True)
+                                    [tmp_] = add_reads_from_sparse_bam(gg, fname, gg.chr, options.confidence, types=['exon_track'], filter=options.read_filter, cache=bam_cache.setdefault(fname, dict()), unstranded=True)
                                     if tracks is None:
                                         tracks = tmp_
                                     else:
@@ -865,7 +865,7 @@ def insert_cassette_exons(genes, bam_fnames, options):
                     else:
                         tracks = None
                         for fname in bam_fnames:
-                            [tmp_] = add_reads_from_sparse_bam(gg, fname, contig, options.confidence, types=['exon_track'], filter=options.read_filter, cache=bam_cache, unstranded=True)
+                            [tmp_] = add_reads_from_sparse_bam(gg, fname, contig, options.confidence, types=['exon_track'], filter=options.read_filter, cache=bam_cache.setdefault(fname, dict()), unstranded=True)
                             if tracks is None:
                                 tracks = tmp_
                             else:
