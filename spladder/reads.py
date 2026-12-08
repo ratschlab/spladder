@@ -426,6 +426,8 @@ def get_intron_list(genes, bam_fnames, options):
     strands = ['+', '-']
 
     ### ignore contigs not present in bam files 
+    ### (introns is indexed by the position in the original gene list, genes by the
+    ### position in the filtered list - map back via keepidx when storing results)
     keepidx = np.where(np.isin(np.array([options.chrm_lookup[x.chr] for x in genes]), np.array([x.chr_num for x in regions])))[0]
     genes = genes[keepidx]
 
@@ -480,7 +482,7 @@ def get_intron_list(genes, bam_fnames, options):
                 else:
                     [intron_list_tmp] = add_reads_from_bam(gg, bam_fnames, ['intron_list'], options.read_filter, options.var_aware, options.primary_only, options.ignore_mismatches, unstranded=options.introns_unstranded, mm_tag=options.mm_tag, cram_ref=options.ref_genome)
                 num_introns_filtered += intron_list_tmp.shape[0]
-                introns[i, si] = sort_rows(intron_list_tmp)
+                introns[keepidx[i], si] = sort_rows(intron_list_tmp)
 
                 c += 1
         
