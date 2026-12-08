@@ -9,9 +9,8 @@ import sys
 import operator
 
 import multiprocessing as mp 
-import signal as sig
 
-from ..helpers import log_progress
+from ..helpers import log_progress, init_worker
 from functools import reduce
 
 @jit(nopython=True)
@@ -522,7 +521,7 @@ def detect_wrapper(genes, event_type, gidx, idx, edge_limit, log=False):
 def detect_events(genes, event_type, idx, options):
 
     if options.parallel > 1:
-        pool = mp.Pool(processes=options.parallel, initializer=lambda: sig.signal(sig.SIGINT, sig.SIG_IGN))
+        pool = mp.Pool(processes=options.parallel, initializer=init_worker)
         binsize = 3
         maxsize = idx.shape[0]
         idx_chunks = [np.arange(x, min(x + binsize, maxsize)) for x in range(0, maxsize, binsize)]

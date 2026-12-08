@@ -22,9 +22,8 @@ from . import settings
 from .viz import diagnose as plot
 
 import multiprocessing as mp
-import signal as sig
 
-from .helpers import log_progress, decodeUTF8, codeUTF8
+from .helpers import log_progress, decodeUTF8, codeUTF8, init_worker
 
 TIME0 = time.time()
 
@@ -113,7 +112,7 @@ def estimate_dispersion(gene_counts, matrix, sf, options, event_type):
         disp_raw.fill(np.nan)
         disp_raw_conv = np.zeros((gene_counts.shape[0], 1), dtype='bool')
 
-        pool = mp.Pool(processes=options.parallel, initializer=lambda: sig.signal(sig.SIGINT, sig.SIG_IGN))
+        pool = mp.Pool(processes=options.parallel, initializer=init_worker)
         binsize = 30
         idx_chunks = [np.arange(x, min(x + binsize, gene_counts.shape[0])) for x in range(0, gene_counts.shape[0], binsize)]
 
@@ -289,7 +288,7 @@ def adjust_dispersion(counts, dmatrix1, disp_raw, disp_fitted, idx, sf, options,
         disp_adj.fill(np.nan)
         disp_adj_conv = np.zeros_like(disp_adj, dtype='bool')
 
-        pool = mp.Pool(processes=options.parallel, initializer=lambda: sig.signal(sig.SIGINT, sig.SIG_IGN))
+        pool = mp.Pool(processes=options.parallel, initializer=init_worker)
         binsize = 30
         idx_chunks = [np.arange(x, min(x + binsize, counts.shape[0])) for x in range(0, counts.shape[0], binsize)]
 
@@ -374,7 +373,7 @@ def test_count(gene_counts, disp_adj, sf, dmatrix0, dmatrix1, options, test_idx)
         pval = np.zeros((gene_counts.shape[0], 1), dtype='float')
         pval.fill(np.nan)
 
-        pool = mp.Pool(processes=options.parallel, initializer=lambda: sig.signal(sig.SIGINT, sig.SIG_IGN))
+        pool = mp.Pool(processes=options.parallel, initializer=init_worker)
         binsize = 30
         idx_chunks = [np.arange(x, min(x + binsize, gene_counts.shape[0])) for x in range(0, gene_counts.shape[0], binsize)]
 
