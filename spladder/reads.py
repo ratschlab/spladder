@@ -436,6 +436,7 @@ def get_intron_list(genes, bam_fnames, options):
     contigs = np.array([x.chr for x in genes], dtype='str')
     gene_strands = np.array([x.strand for x in genes])
     for contig in np.unique(contigs):
+        ### one cache per alignment file, holding the current contig
         bam_cache = dict()
         for si, s in enumerate(strands):
             cidx = np.where((contigs == contig) & (gene_strands == s))[0]
@@ -456,11 +457,11 @@ def get_intron_list(genes, bam_fnames, options):
 
                 if options.sparse_bam:
                     if isinstance(bam_fnames, str):
-                        [intron_list_tmp] = add_reads_from_sparse_bam(gg[0], bam_fnames, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache, unstranded=options.introns_unstranded)
+                        [intron_list_tmp] = add_reads_from_sparse_bam(gg[0], bam_fnames, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache.setdefault(bam_fnames, dict()), unstranded=options.introns_unstranded)
                     else:
                         intron_list_tmp = None
                         for fname in bam_fnames:
-                            [tmp_] = add_reads_from_sparse_bam(gg[0], fname, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache, unstranded=options.introns_unstranded)
+                            [tmp_] = add_reads_from_sparse_bam(gg[0], fname, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache.setdefault(fname, dict()), unstranded=options.introns_unstranded)
                             if intron_list_tmp is None:
                                 intron_list_tmp = tmp_
                             else:
@@ -470,10 +471,10 @@ def get_intron_list(genes, bam_fnames, options):
                         if len(bam_fnames) > 1:
                             intron_list_tmp = sort_rows(intron_list_tmp)
                             rm_idx = []
-                            for i in range(1, intron_list_tmp.shape[0]):
-                                if np.all(intron_list_tmp[i, :2] == intron_list_tmp[i-1, :2]):
-                                    intron_list_tmp[i, 2] += intron_list_tmp[i-1, 2]
-                                    rm_idx.append(i-1)
+                            for k in range(1, intron_list_tmp.shape[0]):
+                                if np.all(intron_list_tmp[k, :2] == intron_list_tmp[k-1, :2]):
+                                    intron_list_tmp[k, 2] += intron_list_tmp[k-1, 2]
+                                    rm_idx.append(k-1)
                             if len(rm_idx) > 0:
                                 k_idx = np.setdiff1d(np.arange(intron_list_tmp.shape[0]), rm_idx)
                                 intron_list_tmp = intron_list_tmp[k_idx, :]
