@@ -436,7 +436,6 @@ def get_intron_list(genes, bam_fnames, options):
     contigs = np.array([x.chr for x in genes], dtype='str')
     gene_strands = np.array([x.strand for x in genes])
     for contig in np.unique(contigs):
-        ### one cache per alignment file, holding the current contig
         bam_cache = dict()
         for si, s in enumerate(strands):
             cidx = np.where((contigs == contig) & (gene_strands == s))[0]
@@ -460,6 +459,7 @@ def get_intron_list(genes, bam_fnames, options):
                         [intron_list_tmp] = add_reads_from_sparse_bam(gg[0], bam_fnames, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache.setdefault(bam_fnames, dict()), unstranded=options.introns_unstranded)
                     else:
                         intron_list_tmp = None
+                        ### use one cache per alignment file (holding the current contig)
                         for fname in bam_fnames:
                             [tmp_] = add_reads_from_sparse_bam(gg[0], fname, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache.setdefault(fname, dict()), unstranded=options.introns_unstranded)
                             if intron_list_tmp is None:
