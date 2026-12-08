@@ -5,6 +5,7 @@ import pysam
 import numpy as np
 import h5py
 import re
+import warnings
 
 if __package__ is None:
     __package__ = 'modules'
@@ -247,6 +248,7 @@ def init_genes_gff3(options):
     options = append_chrms(np.sort(np.unique(chrms)), options)
 
     counter = 1
+    unknown_parents = set()
     for line in open(options.annotation, 'r'):
         if line.lower().startswith('##fasta'):
             break
@@ -276,14 +278,25 @@ def init_genes_gff3(options):
 
         ### add exons
         if sl[2] in ['exon', 'pseudogenic_exon']:
-            trans_id = tags['Parent']
-            gene_id = trans2gene[trans_id]
-            try:
-                t_idx = genes[gene_id].transcripts.index(trans_id)
-            except ValueError:
-                t_idx = len(genes[gene_id].transcripts)
-                genes[gene_id].transcripts.append(trans_id)
-            genes[gene_id].add_exon(np.array([int(sl[3]) - 1, int(sl[4])], dtype='int'), idx=t_idx)
+            ### an exon can be part of several transcripts (Parent=t1,t2); an
+            ### exon whose parent is a gene forms a transcript named like the gene
+            for trans_id in tags.get('Parent', '').split(','):
+                if trans_id in trans2gene and trans2gene[trans_id] in genes:
+                    gene_id = trans2gene[trans_id]
+                elif trans_id in genes:
+                    gene_id = trans_id
+                else:
+                    unknown_parents.add(trans_id)
+                    continue
+                try:
+                    t_idx = genes[gene_id].transcripts.index(trans_id)
+                except ValueError:
+                    t_idx = len(genes[gene_id].transcripts)
+                    genes[gene_id].transcripts.append(trans_id)
+                genes[gene_id].add_exon(np.array([int(sl[3]) - 1, int(sl[4])], dtype='int'), idx=t_idx)
+
+    if len(unknown_parents) > 0:
+        warnings.warn('%i exon parent(s) in %s are neither a transcript of a gene nor a gene; their exons were skipped: %s' % (len(unknown_parents), options.annotation, ', '.join(sorted(unknown_parents)[:10]) + (' ...' if len(unknown_parents) > 10 else '')))
 
     ### add splicegraphs
     for gene in genes:
