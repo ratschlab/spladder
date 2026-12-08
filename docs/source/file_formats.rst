@@ -193,7 +193,7 @@ Following, we provide a list of the validation criteria per event type:
     #. exon coordinates are valid (>= 0 && start < stop && non-overlapping) & skipped exon coverage >= FACTOR * mean(pre, after)
     #. inclusion count first intron >= threshold
     #. inclusion count last intron >= threshold
-    #. avg inclusion count inner exons >= threshold
+    #. avg inclusion count of introns between inner exons >= threshold
     #. skip count >= threshold
 - **Intron Retention**
     #. counts meet criteria for min_retention_cov, min_retention_region and min_retetion_rel_cov 

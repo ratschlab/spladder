@@ -363,7 +363,7 @@ entirely (for instance to carry it out at a later point in time). This is done v
     +----+-----------------------------------------------------------------------------------+
     | 2  | inclusion count last intron >= threshold                                          |
     +----+-----------------------------------------------------------------------------------+
-    | 3  | avg inclusion count inner exons >= threshold                                      |
+    | 3  | avg inclusion count of introns between inner exons >= threshold                   |
     +----+-----------------------------------------------------------------------------------+
     | 4  | skip count >= threshold                                                           |
     +----+-----------------------------------------------------------------------------------+ 

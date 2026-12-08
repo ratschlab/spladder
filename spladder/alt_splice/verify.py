@@ -19,7 +19,7 @@ def verify_mult_exon_skip(event, gene, counts_segments, counts_edges, options):
     # (0) exon coordinates are valid (>= 0 && start < stop && non-overlapping) & skipped exon coverage >= FACTOR * mean(pre, after)
     # (1) inclusion count first intron >= threshold
     # (2) inclusion count last intron >= threshold
-    # (3) avg inclusion count inner exons >= threshold
+    # (3) avg inclusion count of the introns between inner exons >= threshold
     # (4) skip count >= threshold
 
     info = np.array([1, 0, 0, 0, 0, 0, 0, 0, 0, 0], dtype='float')
@@ -106,7 +106,7 @@ def verify_mult_exon_skip(event, gene, counts_segments, counts_edges, options):
        (options.use_anno_support and intron_aft in gene.introns_anno):
         verified[2] = 1
     # sum_inner_exon_conf
-    if ((info[7] / info[8]) >= options.mult_exon_skip['min_non_skip_count']) or \
+    if ((info[7] / (info[8] - 1)) >= options.mult_exon_skip['min_non_skip_count']) or \
        (options.use_anno_support and len(introns_inner.intersection(gene.introns_anno)) == len(introns_inner)):
         verified[3] = 1 
     # exon_pre_exon_aft_conf
