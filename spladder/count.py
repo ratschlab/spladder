@@ -170,7 +170,11 @@ def count_graph_coverage_wrapper(fname_in, fname_out, bam_fnames, options, sampl
     counts['edge_idx'] = counts['edges'][:, 0] if len(counts['edges']) > 0 else np.array([])
     counts['edges'] = counts['edges'][:, 1:] if len(counts['edges']) > 0 else np.array([])
     h5fid = h5py.File(fname_out, 'w')
-    h5fid.create_dataset(name='samples', data=codeUTF8(options.samples))
+    if options.merge == 'single':
+        samples = options.samples[[sample_idx]]
+    else:
+        samples = options.samples
+    h5fid.create_dataset(name='samples', data=codeUTF8(samples))
     h5fid['strains'] = h5py.SoftLink('/samples')
     for key in counts:
         if np.issubdtype(counts[key].dtype, np.str_):
