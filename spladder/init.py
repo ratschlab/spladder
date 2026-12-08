@@ -180,7 +180,8 @@ def init_genes_gtf(options):
     if options.verbose:
         print("Storing gene structure in %s.pickle ..." % options.annotation, file=sys.stderr)
 
-    pickle.dump(genes, open(options.annotation + '.pickle', 'wb'), -1)
+    with open(options.annotation + '.pickle', 'wb') as fh_out:
+        pickle.dump(genes, fh_out, -1)
 
     if options.verbose:
         print("... done", file=sys.stderr)
@@ -318,7 +319,8 @@ def init_genes_gff3(options):
     if options.verbose:
         print("Storing gene structure in %s.pickle ..." % options.annotation, file=sys.stderr)
 
-    pickle.dump(genes, open(options.annotation + '.pickle', 'wb'), -1)
+    with open(options.annotation + '.pickle', 'wb') as fh_out:
+        pickle.dump(genes, fh_out, -1)
 
     if options.verbose:
         print("... done", file=sys.stderr)
@@ -384,6 +386,7 @@ def init_regions(fn_bams, conf, options=None, sparse_bam=False):
                             regions.append(region)
                             cnt += 1
                         processed.append((chrm, lens))
+                IN.close()
             else:
                 ### load bamfile
                 if not re.search(r'\.[bB][aA][mM]$', fn_bams[i]) is None:
@@ -434,7 +437,7 @@ def check_annotation(options, genes):
         print('list of excluded genes written to: %s' % (options.annotation + '.genes_excluded_no_exons'), file=sys.stderr)
         np.savetxt(options.annotation + '.genes_excluded_no_exons', rm_ids, fmt='%s', delimiter='\t')
         gene_names = np.array([x.name for x in genes], dtype='str')
-        k_idx = np.where(~np.in1d(gene_names, rm_ids))[0]
+        k_idx = np.where(~np.isin(gene_names, rm_ids))[0]
         genes = genes[k_idx]
 
     ### check whether we run unstranded analysis and have to exclude overlapping gene annotations
@@ -457,7 +460,7 @@ def check_annotation(options, genes):
             print('list of excluded genes written to: %s' % (options.annotation + '.genes_excluded_gene_overlap'), file=sys.stderr)
             np.savetxt(options.annotation + '.genes_excluded_gene_overlap', rm_ids, fmt='%s', delimiter='\t')
             gene_names = np.array([x.name for x in genes], dtype='str')
-            k_idx = np.where(~np.in1d(gene_names, rm_ids))[0]
+            k_idx = np.where(~np.isin(gene_names, rm_ids))[0]
             genes = genes[k_idx]
 
     ### check whether exons are part of multiple genes
@@ -481,7 +484,7 @@ def check_annotation(options, genes):
             print('list of excluded exons written to: %s' % (options.annotation + '.genes_excluded_exon_shared'), file=sys.stderr)
             np.savetxt(options.annotation + '.genes_excluded_exon_shared', rm_ids, fmt='%s', delimiter='\t')
             gene_names = np.array([x.name for x in genes], dtype='str')
-            k_idx = np.where(~np.in1d(gene_names, rm_ids))[0]
+            k_idx = np.where(~np.isin(gene_names, rm_ids))[0]
             genes = genes[k_idx]
 
     ### check whether exons within the same transcript overlap
@@ -499,7 +502,7 @@ def check_annotation(options, genes):
             print('list of excluded genes written to: %s' % (options.annotation + '.genes_excluded_exon_overlap'), file=sys.stderr)
             np.savetxt(options.annotation + '.genes_excluded_exon_overlap', rm_ids, fmt='%s', delimiter='\t')
             gene_names = np.array([x.name for x in genes], dtype='str')
-            k_idx = np.where(~np.in1d(gene_names, rm_ids))[0]
+            k_idx = np.where(~np.isin(gene_names, rm_ids))[0]
             genes = genes[k_idx]
 
     ### do we have any genes left?
