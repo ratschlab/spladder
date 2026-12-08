@@ -101,8 +101,12 @@ def default_settings(options):
     options.detect_trunc = False
     options.min_truncation_cov = 5
 
-    ### treat introns as unstranded
-    options.introns_unstranded = False
+    ### treat introns as unstranded (all spliced alignments are used for genes on either strand)
+    if not hasattr(options, 'introns_unstranded'):
+        options.introns_unstranded = False
+    ### use spliced alignments without XS tag for genes on either strand
+    if not hasattr(options, 'use_unoriented_introns'):
+        options.use_unoriented_introns = False
 
     return options
 

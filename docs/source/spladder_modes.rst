@@ -157,6 +157,24 @@ alignment files, also the path to the indexed reference sequence used for compre
 
         spladder build ... --no-insert-ni ...
 
+    New introns are taken from spliced alignments, and their orientation from the ``XS`` tag of the
+    alignment (as set by most spliced aligners; STAR only sets it with ``--outSAMstrandField
+    intronMotif``). By default, an intron is used for genes on the strand given by its ``XS`` tag.
+    Introns from alignments without ``XS`` tag are only used for genes on the positive strand. To
+    also use them for genes on the negative strand (introns with ``XS`` tag are still only used on
+    their strand), one would add::
+
+        spladder build ... --use-unoriented-introns ...
+
+    Alternatively, the orientation can be ignored entirely, so that every intron can be used for
+    genes on either strand::
+
+        spladder build ... --introns-unstranded ...
+
+    The two options cannot be combined. When using ``--use-unoriented-introns`` together with
+    ``--sparse-bam``, sparse files created by SplAdder versions before this option existed need to
+    be deleted and re-created.
+
     On the other hand, additional steps for graph cleaning are not switched on by default. For
     instance the removal of exons shorter than 9nt from the graph can be add with::
 

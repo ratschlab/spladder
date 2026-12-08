@@ -113,7 +113,7 @@ def test_sparse_prep_respects_ignore_mismatches(tmpdir):
     _write_bam(bam, [(1000, '30M200N30M', {'XS': '+'})] * 3)
     options = _options(tmpdir, [bam], extra=['--ignore-mismatches'])
 
-    _, _, introns_m, introns_p = summarize_chr(bam, 'chr1', options, filter=options.read_filter)
+    _, _, introns_m, introns_p, _ = summarize_chr(bam, 'chr1', options, filter=options.read_filter)
 
     assert [list(x) for x in introns_p] == [[1030, 1230, 3]]
 

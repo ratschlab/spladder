@@ -15,7 +15,10 @@ if __package__ is None:
 from .utils import *
 from .init import *
 
-def get_reads(fname, chr_name, start, stop, strand=None, filter=None, mapped=True, spliced=True, var_aware=None, collapse=False, primary_only=False, no_mm=False, mm_tag='NM', cram_ref=None):
+def get_reads(fname, chr_name, start, stop, strand=None, filter=None, mapped=True, spliced=True, var_aware=None, collapse=False, primary_only=False, no_mm=False, mm_tag='NM', cram_ref=None, unoriented_both=False):
+    """Spliced alignments with XS tag count towards the intron list of that strand
+    (introns_p / introns_m). Alignments without XS tag count towards introns_p and,
+    if unoriented_both is set, also towards introns_m."""
     
     if not re.search(r'\.[bB][aA][mM]$', fname) is None:
         infile = pysam.AlignmentFile(fname, 'rb')
@@ -76,6 +79,8 @@ def get_reads(fname, chr_name, start, stop, strand=None, filter=None, mapped=Tru
                         introns_m[(p, p + o[1])] += 1
                     else:
                         introns_p[(p, p + o[1])] += 1
+                        if unoriented_both and not curr_read_stranded:
+                            introns_m[(p, p + o[1])] += 1
                 if o[0] in [0, 2, 7, 8]:
                     if p + o[1] <= start:
                         p += o[1]
@@ -146,7 +151,9 @@ def get_reads(fname, chr_name, start, stop, strand=None, filter=None, mapped=Tru
     return (read_matrix, introns_p, introns_m) 
 
 
-def add_reads_from_bam(blocks, filenames, types, filter=None, var_aware=False, primary_only=False, no_mm=False, unstranded=True, mm_tag='NM', cram_ref=None):
+def add_reads_from_bam(blocks, filenames, types, filter=None, var_aware=False, primary_only=False, no_mm=False, unstranded=True, mm_tag='NM', cram_ref=None, unoriented_both=False, ignore_xs=False):
+    # unoriented_both: spliced alignments without XS tag are also used for the minus strand intron list
+    # ignore_xs: do not drop alignments whose XS tag disagrees with the block strand
     # blocks coordinates are assumed to be in closed intervals
 
     #if filter is None:
@@ -183,7 +190,7 @@ def add_reads_from_bam(blocks, filenames, types, filter=None, var_aware=False, p
         if 'mapped_exon_track' in types:
             (introns_p, introns_m, mapped_coverage) = get_all_data(blocks[b], filenames, spliced=False, filter=filter, var_aware=var_aware, primary_only=primary_only, no_mm=no_mm, mm_tag=mm_tag, cram_ref=cram_ref) 
         if 'spliced_exon_track' in types:
-            (introns_p, introns_m, spliced_coverage) = get_all_data(blocks[b], filenames, mapped=False, filter=filter, var_aware=var_aware, primary_only=primary_only, no_mm=no_mm, mm_tag=mm_tag, cram_ref=cram_ref) 
+            (introns_p, introns_m, spliced_coverage) = get_all_data(blocks[b], filenames, mapped=False, filter=filter, var_aware=var_aware, primary_only=primary_only, no_mm=no_mm, mm_tag=mm_tag, cram_ref=cram_ref, unoriented_both=unoriented_both, ignore_xs=ignore_xs) 
         if 'polya_signal_track' in types:
             (introns_p, introns_m, polya_signals) = get_all_data_uncollapsed(blocks[b], filenames, filter=filter, clipped=True, var_aware=var_aware, primary_only=primary_only, no_mm=no_mm, mm_tag=mm_tag, cram_ref=cram_ref)
         if 'end_signal_track' in types:
@@ -191,7 +198,7 @@ def add_reads_from_bam(blocks, filenames, types, filter=None, var_aware=False, p
 
         if 'intron_list' in types or 'intron_track' in types:
             if introns_p is None:
-                (introns_p, introns_m, spliced_coverage) = get_all_data(blocks[b], filenames, mapped=False, filter=filter, var_aware=var_aware, primary_only=primary_only, no_mm=no_mm, mm_tag=mm_tag, cram_ref=cram_ref)
+                (introns_p, introns_m, spliced_coverage) = get_all_data(blocks[b], filenames, mapped=False, filter=filter, var_aware=var_aware, primary_only=primary_only, no_mm=no_mm, mm_tag=mm_tag, cram_ref=cram_ref, unoriented_both=unoriented_both, ignore_xs=ignore_xs)
         if not introns_p is None:
             introns_p = sort_rows(introns_p)
         if not introns_m is None:
@@ -285,22 +292,44 @@ def add_reads_from_bam(blocks, filenames, types, filter=None, var_aware=False, p
     else:
         return tracks
 
-def add_reads_from_sparse_bam(gg, fname, contig, conf, types=None, filter=None, cache=None, unstranded=False):
+def _sum_introns(introns_a, introns_b):
+    """Combine two intron lists (start, stop, count), adding up the counts of identical introns"""
+
+    introns = np.r_[introns_a, introns_b]
+    if introns.shape[0] == 0:
+        return introns
+    coords, inv = np.unique(introns[:, :2], axis=0, return_inverse=True)
+    counts = np.zeros(coords.shape[0], dtype=introns.dtype)
+    np.add.at(counts, inv.ravel(), introns[:, 2])
+
+    return np.c_[coords, counts].astype(introns.dtype)
+
+
+def add_reads_from_sparse_bam(gg, fname, contig, conf, types=None, filter=None, cache=None, unstranded=False, use_unoriented=False):
+    """use_unoriented: in stranded mode, also use spliced alignments without XS tag
+    for minus strand genes (they are always part of the plus strand intron list)"""
 
     if cache is None or len(cache) == 0: 
         ### load counts from summary file
         if fname.endswith('hdf5'):
-            IN = h5py.File(fname, 'r')
+            fn_sparse = fname
         else:
             if not filter is None:
-                IN = h5py.File(re.sub(r'\.[bB][aA][mM]|\.[cC][rR][aA][mM]$', '', fname) + '.conf_%i.' % conf + 'filt.' + 'hdf5', 'r')
+                fn_sparse = re.sub(r'\.[bB][aA][mM]|\.[cC][rR][aA][mM]$', '', fname) + '.conf_%i.' % conf + 'filt.' + 'hdf5'
             else:
-                IN = h5py.File(re.sub(r'\.[bB][aA][mM]|\.[cC][rR][aA][mM]$', '', fname) + '.hdf5', 'r')
+                fn_sparse = re.sub(r'\.[bB][aA][mM]|\.[cC][rR][aA][mM]$', '', fname) + '.hdf5'
+        IN = h5py.File(fn_sparse, 'r')
 
         ### re-build sparse matrix
         cache['reads'] = scipy.sparse.coo_matrix((IN[contig + '_reads_dat'][:], (IN[contig + '_reads_row'][:], IN[contig + '_reads_col'][:])), shape=IN[contig + '_reads_shp'][:], dtype='uint32').tocsc()
         cache['introns_m'] = IN[contig + '_introns_m'][:]
         cache['introns_p'] = IN[contig + '_introns_p'][:]
+        ### introns without XS tag (part of introns_p); missing in files of earlier versions
+        if (contig + '_introns_u') in IN:
+            cache['introns_u'] = IN[contig + '_introns_u'][:]
+        else:
+            cache['introns_u'] = None
+        cache['fname'] = fn_sparse
 
         IN.close()
 
@@ -320,6 +349,11 @@ def add_reads_from_sparse_bam(gg, fname, contig, conf, types=None, filter=None, 
         else:
             if gg.strand == '-':
                 intron_list = get_intron_range(cache['introns_m'], gg.start, gg.stop)
+                if use_unoriented:
+                    if cache['introns_u'] is None:
+                        print('ERROR: The sparse alignment file %s does not contain introns without XS tag (it was created by an earlier version of SplAdder).\nPlease delete it so that it is re-created, or run without --use-unoriented-introns.' % cache['fname'], file=sys.stderr)
+                        sys.exit(1)
+                    intron_list = _sum_introns(intron_list, get_intron_range(cache['introns_u'], gg.start, gg.stop))
             else:
                 intron_list = get_intron_range(cache['introns_p'], gg.start, gg.stop)
         if not filter is None and intron_list.shape[0] > 0:
@@ -331,7 +365,7 @@ def add_reads_from_sparse_bam(gg, fname, contig, conf, types=None, filter=None, 
 
 
 #function [introns, coverage, pair_cov] = get_all_data(block, mapped, spliced, filenames, filter, clipped, var_aware) 
-def get_all_data(block, filenames, mapped=True, spliced=True, filter=None, clipped=False, var_aware=False, primary_only=False, no_mm=False, mm_tag='NM', cram_ref=None):
+def get_all_data(block, filenames, mapped=True, spliced=True, filter=None, clipped=False, var_aware=False, primary_only=False, no_mm=False, mm_tag='NM', cram_ref=None, unoriented_both=False, ignore_xs=False):
 
     block_len = block.stop - block.start
     # get all data from bam file
@@ -350,14 +384,14 @@ def get_all_data(block, filenames, mapped=True, spliced=True, filter=None, clipp
 
         ### TODO: implement subsampling, if needed
         contig_name = block.chr
-        strand = block.strand
+        strand = None if ignore_xs else block.strand
         ### check for filter maps -> requires uncollapsed reads
         if not filter is None and 'maps'in filter:
             collapse = False
         else:
             collapse = True
         ### get reads from bam file
-        (coverage_tmp, introns_p_tmp, introns_m_tmp) = get_reads(fname, contig_name, block.start, block.stop, strand, filter, mapped, spliced, var_aware, collapse, primary_only, no_mm, mm_tag, cram_ref=cram_ref)
+        (coverage_tmp, introns_p_tmp, introns_m_tmp) = get_reads(fname, contig_name, block.start, block.stop, strand, filter, mapped, spliced, var_aware, collapse, primary_only, no_mm, mm_tag, cram_ref=cram_ref, unoriented_both=unoriented_both)
 
         ### compute total coverages
         if not filter is None and 'maps' in filter:
@@ -456,12 +490,12 @@ def get_intron_list(genes, bam_fnames, options):
 
                 if options.sparse_bam:
                     if isinstance(bam_fnames, str):
-                        [intron_list_tmp] = add_reads_from_sparse_bam(gg[0], bam_fnames, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache.setdefault(bam_fnames, dict()), unstranded=options.introns_unstranded)
+                        [intron_list_tmp] = add_reads_from_sparse_bam(gg[0], bam_fnames, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache.setdefault(bam_fnames, dict()), unstranded=options.introns_unstranded, use_unoriented=options.use_unoriented_introns)
                     else:
                         intron_list_tmp = None
                         ### use one cache per alignment file (holding the current contig)
                         for fname in bam_fnames:
-                            [tmp_] = add_reads_from_sparse_bam(gg[0], fname, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache.setdefault(fname, dict()), unstranded=options.introns_unstranded)
+                            [tmp_] = add_reads_from_sparse_bam(gg[0], fname, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache.setdefault(fname, dict()), unstranded=options.introns_unstranded, use_unoriented=options.use_unoriented_introns)
                             if intron_list_tmp is None:
                                 intron_list_tmp = tmp_
                             else:
@@ -479,7 +513,7 @@ def get_intron_list(genes, bam_fnames, options):
                                 k_idx = np.setdiff1d(np.arange(intron_list_tmp.shape[0]), rm_idx)
                                 intron_list_tmp = intron_list_tmp[k_idx, :]
                 else:
-                    [intron_list_tmp] = add_reads_from_bam(gg, bam_fnames, ['intron_list'], options.read_filter, options.var_aware, options.primary_only, options.ignore_mismatches, unstranded=options.introns_unstranded, mm_tag=options.mm_tag, cram_ref=options.ref_genome)
+                    [intron_list_tmp] = add_reads_from_bam(gg, bam_fnames, ['intron_list'], options.read_filter, options.var_aware, options.primary_only, options.ignore_mismatches, unstranded=options.introns_unstranded, mm_tag=options.mm_tag, cram_ref=options.ref_genome, unoriented_both=(options.use_unoriented_introns and not options.introns_unstranded), ignore_xs=options.introns_unstranded)
                 num_introns_filtered += intron_list_tmp.shape[0]
                 introns[i, si] = sort_rows(intron_list_tmp)
 
@@ -547,7 +581,7 @@ def filter_read(read, filter, spliced, mapped, strand, primary_only, var_aware, 
 
 def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=None, mapped=True, spliced=True, unstranded=True):
 
-    def _store_hdf5(fname, read_matrix, introns_m, introns_p):
+    def _store_hdf5(fname, read_matrix, introns_m, introns_p, introns_u):
 
         OUT = h5py.File(fname, 'w')
         OUT.create_dataset(name=(chr_name + '_reads_row'), data=read_matrix.row.astype('uint8'), compression='gzip')
@@ -556,6 +590,7 @@ def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=No
         OUT.create_dataset(name=(chr_name + '_reads_shp'), data=read_matrix.shape)
         OUT.create_dataset(name=(chr_name + '_introns_m'), data=introns_m, compression='gzip')
         OUT.create_dataset(name=(chr_name + '_introns_p'), data=introns_p, compression='gzip')
+        OUT.create_dataset(name=(chr_name + '_introns_u'), data=introns_u, compression='gzip')
         OUT.close()
 
     if not re.search(r'\.[bB][aA][mM]$', fname) is None:
@@ -566,8 +601,11 @@ def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=No
         sys.stderr.write('Error: Unknown input alignment format for: %s\n' % fname)
         sys.exit(1)
 
+    ### introns_p contains all introns not on the minus strand (XS + or no XS),
+    ### introns_u the ones without XS tag only
     introns_p = dict()
     introns_m = dict()
+    introns_u = dict()
 
     if options.verbose:
         print('Summarizing contig %s of file %s' % (chr_name, fname), file=sys.stdout)
@@ -578,12 +616,13 @@ def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=No
         read_matrix = scipy.sparse.coo_matrix(np.zeros((0, 1)))
         introns_m = np.zeros((0, 3), dtype='uint32')
         introns_p = np.zeros((0, 3), dtype='uint32')
+        introns_u = np.zeros((0, 3), dtype='uint32')
         if usetmp:
             tmp_fname = os.path.join(options.tmpdir, chr_name + str(uuid.uuid4()) + '.hdf5') 
-            _store_hdf5(tmp_fname, read_matrix, introns_m, introns_p)
+            _store_hdf5(tmp_fname, read_matrix, introns_m, introns_p, introns_u)
             return (chr_name, tmp_fname)
         else:
-            return (chr_name, read_matrix, introns_m, introns_p)
+            return (chr_name, read_matrix, introns_m, introns_p, introns_u)
     chr_len = chr_len[0]
 
     ### read matrix has three rows: 0 - no strand info, 1 - plus strand info, 2 - minus strand info
@@ -617,6 +656,11 @@ def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=No
                             introns_p[(p, p + o[1])] += 1
                         except KeyError:
                             introns_p[(p, p + o[1])] = 1
+                        if not curr_read_stranded:
+                            try:
+                                introns_u[(p, p + o[1])] += 1
+                            except KeyError:
+                                introns_u[(p, p + o[1])] = 1
                 if o[0] in [0, 2, 3, 7, 8]:
                     if o[0] != 3:
                         read_matrix[0 + int(curr_read_stranded) + int(is_minus), p:(p + o[1])] += 1  
@@ -633,6 +677,11 @@ def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=No
         introns_m = sort_rows(introns_m)
     else:
         introns_m = np.zeros(shape=(0, 3), dtype='uint32')
+    if len(introns_u) >= 1:
+        introns_u = np.array([[k[0], k[1], v] for k, v in introns_u.items()], dtype='uint32')
+        introns_u = sort_rows(introns_u)
+    else:
+        introns_u = np.zeros(shape=(0, 3), dtype='uint32')
 
     ### make read matrix sparse
     if unstranded:
@@ -642,10 +691,10 @@ def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=No
 
     if usetmp:
         tmp_fname = os.path.join(options.tmpdir, chr_name + str(uuid.uuid4()) + '.hdf5') 
-        _store_hdf5(tmp_fname, read_matrix, introns_m, introns_p)
+        _store_hdf5(tmp_fname, read_matrix, introns_m, introns_p, introns_u)
         return (chr_name, tmp_fname)
     else:
-        return (chr_name, read_matrix, introns_m, introns_p)
+        return (chr_name, read_matrix, introns_m, introns_p, introns_u)
 
 
 def get_intron_range(introns, start, stop):
