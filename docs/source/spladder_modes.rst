@@ -491,6 +491,31 @@ switched off. To generate them, for instance in `pdf` format, you would use::
 
     spladder test ... --diagnose-plots --plot-format pdf ...
 
+.. _test_filters:
+
+Which events are tested
+^^^^^^^^^^^^^^^^^^^^^^^
+Each event is tested through its two isoforms. For each isoform, the count vector holds the
+junction counts of that isoform in all samples of both groups, followed by the expression counts of
+the gene in the same samples. Before and during testing, the following filters apply, in this order:
+
+#. **Coverage** (``--max-zero-frac``): an isoform passes if, in at least one of the two groups, the
+   fraction of samples with a junction count of at most 1 is not larger than ``--max-zero-frac``.
+   Events where neither isoform passes are removed and do not appear in the output.
+#. **Delta PSI** (``--dpsi``): events with an absolute difference of mean PSI between the groups
+   smaller than ``--dpsi`` are not tested.
+#. **Dispersion estimation** (``--min-count``): an isoform is not used if the sum of its
+   size-factor normalized counts over all samples is smaller than ``--min-count``, or if more than
+   60% of its values are 0. Both criteria are computed over the whole count vector, that is,
+   junction counts *and* gene expression counts together.
+#. **Zero counts at test time** (``--max-zero-frac``): an isoform is not tested if the number of
+   samples with a junction count of 0, pooled over both groups, is larger than ``--max-zero-frac``
+   times the number of samples.
+
+An event is tested if at least one of its isoforms passes all filters. If both isoforms are tested,
+the larger of the two p-values is reported. Events that pass the coverage filter but are not tested
+are reported with p-value ``nan`` and are not counted in the multiple testing correction.
+
 If several compute cores are available, the computation of the testing can be accelerated by
 allowing parallel access. If 4 cores should be used::
 
