@@ -21,9 +21,15 @@ def make_introns_feasible(introns, genes, bam_fnames, options):
     unfeas = np.where((tmp1 > 200) | (tmp2 > 200))[0]
     print('found %i unfeasible genes' % unfeas.shape[0], file=fd_log)
 
+    ### tighten a copy of the read filter that is only used for the infeasible
+    ### genes; the original filter (also referenced by other settings, e.g.,
+    ### options.intron_retention['read_filter']) is restored afterwards
+    orig_read_filter = options.read_filter
+    options.read_filter = orig_read_filter.copy()
+
     while unfeas.shape[0] > 0:
-        ### make filter more stringent
-        options.read_filter['exon_len'] = min(36, options.read_filter['exon_len'] + 4)
+        ### make filter more stringent (never relax the anchor length)
+        options.read_filter['exon_len'] = max(options.read_filter['exon_len'], min(36, options.read_filter['exon_len'] + 4))
         options.read_filter['mincount'] = 2 * options.read_filter['mincount']
         options.read_filter['mismatch'] = max(options.read_filter['mismatch'] - 1, 0)
 
@@ -41,6 +47,8 @@ def make_introns_feasible(introns, genes, bam_fnames, options):
         for i in unfeas[idx]:
             print('[feasibility] set criteria for gene %s to: min_ex %i, min_conf %i, max_mism %i' % (genes[i].name, options.read_filter['exon_len'], options.read_filter['mincount'], options.read_filter['mismatch']), file=fd_log)
         unfeas = still_unfeas;
+
+    options.read_filter = orig_read_filter
 
     if fd_log != sys.stdout:
         fd_log.close()
