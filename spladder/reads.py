@@ -594,7 +594,7 @@ def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=No
         for read in infile.fetch(chr_name, until_eof=True):
 
             ### check if we skip this reads
-            if filter_read(read, filter, spliced, mapped, strand, options.primary_only, options.var_aware, mm_tag=options.mm_tag):
+            if filter_read(read, filter, spliced, mapped, strand, options.primary_only, options.var_aware, no_mm=options.ignore_mismatches, mm_tag=options.mm_tag):
                 continue
             
             tags = dict(read.tags)
