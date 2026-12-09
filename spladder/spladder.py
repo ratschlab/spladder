@@ -15,7 +15,7 @@ def parse_options(argv):
 
     """Parses options from the command line """
 
-    from argparse import ArgumentParser
+    from argparse import ArgumentParser, SUPPRESS
 
     parser = ArgumentParser(prog='spladder',
                             description=f'SplAdder - Graph-based splice event analysis; version: {__version__}')
@@ -83,8 +83,9 @@ def parse_options(argv):
     graph.add_argument('--no-remove-se', dest='remove_se', action='store_false', default=False)
     graph.add_argument('--validate-sg',  dest='validate_sg', action='store_true', help='validate splice graph [off]', default=False)
     graph.add_argument('--no-validate-sg', dest='validate_sg', action='store_false', default=False)
-    graph.add_argument('--re-infer-sg', dest='infer_sg', action='store_true', help='re-infer splice graph [off] (advanced)', default=False)
-    graph.add_argument('--no-re-infer-sg', dest='infer_sg', action='store_false', default=False)
+    ### --re-infer-sg was removed (it never worked in the Python version); still accepted to give a clear error
+    graph.add_argument('--re-infer-sg', dest='infer_sg', action='store_true', help=SUPPRESS, default=False)
+    graph.add_argument('--no-re-infer-sg', dest='infer_sg', action='store_false', help=SUPPRESS, default=False)
     graph.add_argument('--validate-sg-count', dest='sg_min_edge_count', metavar='INT', type=int, help='number of samples supporting an edge for it to be kept [min(10, #samples)]', default=10)
     intron_strand = graph.add_mutually_exclusive_group()
     intron_strand.add_argument('--introns-unstranded', dest='introns_unstranded', action='store_true', help='use all spliced alignments for augmenting genes on either strand, ignoring the XS tag [off]', default=False)
@@ -225,6 +226,9 @@ def check_options(options, mode):
             if not options.filter_consensus in ['strict', 'lenient']:
                 sys.stderr.write('\nERROR: --filter-consensus only allows the following choices: strict, lenient\n')
                 sys.exit(1)
+        if options.infer_sg:
+            sys.stderr.write('\nERROR: --re-infer-sg is no longer supported (it did not work in any Python version of SplAdder)\n')
+            sys.exit(1)
 
 def main(argv=sys.argv):
 
