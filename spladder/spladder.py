@@ -41,7 +41,7 @@ def parse_options(argv):
     inputs.add_argument('--no-var-aware', dest='var_aware', action='store_false', default=False)
     inputs.add_argument('--set-mm-tag', dest='mm_tag', help='sets the sequence of the mismatch tag used in alignments [NM]', default='NM')
     inputs.add_argument('--labels', dest='labels', metavar='STRING', help='use labels instead of bam file names (comma separated list) [-]', default='-')
-    inputs.add_argument('--filter-overlap-genes', dest='filter_overlap_genes', action='store_true', help='remove genes from annotation that overlap each other [off]', default=False)
+    inputs.add_argument('--filter-overlap-genes', dest='filter_overlap_genes', action='store_true', help='remove genes from annotation that overlap another gene on the same strand, or on either strand with --introns-unstranded [off]', default=False)
     inputs.add_argument('--filter-overlap-exons', dest='filter_overlap_exons', action='store_true', help='remove genes from annotation that share an exon (same coordinates) with another gene on the same strand, or on either strand with --introns-unstranded [off]', default=False)
     inputs.add_argument('--filter-overlap-transcripts', dest='filter_overlap_transcripts', action='store_true', help='remove transcripts from annotation that overlap each other [off]', default=False)
     inputs.add_argument('--filter-consensus', dest='filter_consensus', metavar='STRING', help='require new junctions to have consensus (needs ref genome) [off]; choices: strict (GT/AG), lenient (G[TC]/AG)', default='')
@@ -185,9 +185,9 @@ def parse_options(argv):
 
     anno = parser_prep.add_argument_group('ANNOTATION')
     anno.add_argument('-a', '--annotation', dest='annotation', metavar='FILE', help='file name for annotation in GTF/GFF3 or format', default='-', required=False)
-    anno.add_argument('--filter-overlap-genes', dest='filter_overlap_genes', action='store_true', help='remove genes from annotation that overlap each other [off]', default=False)
+    anno.add_argument('--filter-overlap-genes', dest='filter_overlap_genes', action='store_true', help='remove genes from annotation that overlap another gene on the same strand, or on either strand with --introns-unstranded [off]', default=False)
     anno.add_argument('--filter-overlap-exons', dest='filter_overlap_exons', action='store_true', help='remove genes from annotation that share an exon (same coordinates) with another gene on the same strand, or on either strand with --introns-unstranded [off]', default=False)
-    anno.add_argument('--introns-unstranded', dest='introns_unstranded', action='store_true', help='data is unstranded: --filter-overlap-exons also compares genes on opposite strands [off]', default=False)
+    anno.add_argument('--introns-unstranded', dest='introns_unstranded', action='store_true', help='data is unstranded: --filter-overlap-genes and --filter-overlap-exons also compare genes on opposite strands [off]', default=False)
     anno.add_argument('--filter-overlap-transcripts', dest='filter_overlap_transcripts', action='store_true', help='remove transcripts from annotation that overlap each other [off]', default=False)
     parser_prep.set_defaults(func=spladder_prep)
 

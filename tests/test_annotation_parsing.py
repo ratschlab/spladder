@@ -133,6 +133,16 @@ def test_filter_overlap_genes_keeps_adjacent_genes(tmp_path):
     assert [g.name for g in genes] == ['g1']
 
 
+@pytest.mark.parametrize('unstranded,expected', [(False, ['g1', 'g2', 'g3']), (True, ['g3'])])
+def test_filter_overlap_genes_respects_strand(tmp_path, unstranded, expected):
+    ### g1 (+) and g2 (-) overlap: only a conflict for unstranded data; g3 is separate
+    lines = _gtf_two_exon_gene('g1', 0, '+', 'asc') + _gtf_two_exon_gene('g2', 100, '-', 'asc') + \
+            _gtf_two_exon_gene('g3', 1000, '+', 'asc')
+    fn = _write(tmp_path / 'a.gtf', lines)
+    genes, _ = init.init_genes_gtf(_options(fn, filter_overlap_genes=True, introns_unstranded=unstranded))
+    assert sorted(g.name for g in genes) == expected
+
+
 ### splice site consensus
 
 def test_rev_comp_handles_ambiguous_bases():

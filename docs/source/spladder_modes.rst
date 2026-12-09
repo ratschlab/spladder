@@ -93,6 +93,9 @@ If two genes overlap on the same strand::
 
     spladder build ... --filter-overlap-genes ...
 
+As for ``--filter-overlap-exons``, genes on opposite strands that overlap are only removed if
+``--introns-unstranded`` is set as well.
+
 .. _graph_augmentation:
 
 2 Graph augmentation
