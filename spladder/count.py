@@ -164,11 +164,16 @@ def count_graph_coverage_wrapper(fname_in, fname_out, bam_fnames, options, sampl
             counts['edges'].append(np.c_[tmp[:, 0], tmp[:, np.arange(1, tmp.shape[1], 2)]])
             counts['gene_ids_edges'].append(np.ones((tmp.shape[0], 1), dtype='int') * c)
 
+    ### a graph without any edges (e.g., only single exon genes)
+    if len(counts['edges']) == 0:
+        counts['edges'] = [np.zeros((0, counts_tmp.shape[0] + 1), dtype='int')]
+        counts['gene_ids_edges'] = [np.zeros((0, 1), dtype='int')]
+
     ### write result data to hdf5
     for key in counts:
         counts[key] = np.vstack(counts[key]) if len(counts[key]) > 0 else counts[key]
-    counts['edge_idx'] = counts['edges'][:, 0] if len(counts['edges']) > 0 else np.array([])
-    counts['edges'] = counts['edges'][:, 1:] if len(counts['edges']) > 0 else np.array([])
+    counts['edge_idx'] = counts['edges'][:, 0]
+    counts['edges'] = counts['edges'][:, 1:]
     h5fid = h5py.File(fname_out, 'w')
     if options.merge == 'single':
         samples = options.samples[[sample_idx]]
@@ -247,7 +252,7 @@ def compute_gene_expression(options, fname_genes, fname_count_in, fn_out=None, s
     ### buffer seg_counts
     cs = IN['segments'].chunks[0] if not IN['segments'].chunks is None else 1  # chunk size
     co = 0 # chunk offset
-    cn = 10000 // cs # chunk number
+    cn = max(1, 10000 // cs) # chunk number
     seg_buffer = IN['segments'][co:(co+(cn*cs)), :]
 
     ### iterate over genes
@@ -257,10 +262,10 @@ def compute_gene_expression(options, fname_genes, fname_count_in, fn_out=None, s
             log_progress(gidx, numgenes)
 
         seg_idx = np.arange(iidx, iidx + genes[gidx].segmentgraph.seg_edges.shape[0])
-        ### do we need a new chunk?
-        if seg_idx.max() >= co+(cn*cs):
+        ### do we need a new chunk? (it has to hold all segments of the gene)
+        if seg_idx.min() < co or seg_idx.max() >= co + seg_buffer.shape[0]:
             co = seg_idx.min()
-            seg_buffer = IN['segments'][co:(co+(cn*cs)), :]
+            seg_buffer = IN['segments'][co:max(co + (cn*cs), seg_idx.max() + 1), :]
 
         gene_idx = gene_ids_segs[seg_idx, 0]
         if len(gene_idx.shape) > 0:
