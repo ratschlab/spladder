@@ -74,8 +74,8 @@ subsequent SplAdder run using the same annotation file.
 The user can influence how SplAdder uses the annotation information in certain situations of
 ambiguity. However, none of these options is set by default.
 
-In cases of annotations overlapping on the same strand, one can remove the annotation on three
-different levels.
+In cases of overlapping annotations, one can remove the affected genes from the annotation on
+three different levels.
 
 If two genes on the same strand share an exon with identical coordinates, one can remove both
 genes with::
@@ -85,11 +85,11 @@ genes with::
 If ``--introns-unstranded`` is set as well (see :ref:`graph_augmentation`), the data is treated as
 unstranded and genes on opposite strands that share an exon are removed, too.
 
-If two transcripts of different genes overlap on the same strand, one can remove them with::
+If a transcript contains exons that overlap each other, one can remove the gene it belongs to with::
 
     spladder build ... --filter-overlap-transcripts ...
 
-If two genes overlap on the same strand::
+If two genes overlap on the same strand, one can remove both genes with::
 
     spladder build ... --filter-overlap-genes ...
 
