@@ -216,7 +216,7 @@ def fit_dispersion(counts, disp_raw, disp_conv, sf, options, dmatrix1, event_typ
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            modGamma = sm.GLM(disp_raw[idx], matrix, family=sm.families.Gamma(sm.families.links.identity()))
+            modGamma = sm.GLM(disp_raw[idx], matrix, family=sm.families.Gamma(sm.families.links.Identity()))
             try:
                 Lambda = modGamma.fit().params
             except ValueError:
@@ -409,8 +409,8 @@ def test_count_chunk(gene_counts, disp_adj, sf, dmatrix0, dmatrix1, options, tes
         try:
             result0 = modNB0.fit()
             result1 = modNB1.fit()
-        except:
-            print('\nWARNING: SVD did not converge - skipping', file=sys.stderr)
+        except Exception as e:
+            print('\nWARNING: model fit failed (%s) - skipping' % str(e), file=sys.stderr)
             #traceback.print_exc(file=sys.stderr)
             continue
 
@@ -489,7 +489,7 @@ def adj_pval(pvals, options):
         method = 'tsbh'
     else:
         sys.stderr.write('ERROR: The methods for multiple test correction can only accept \'Bonferroni\', \'Holm\', \'Hochberg\', \'Hommel\', \'BH\', \'BY\' or \'TSBH\' as its input.\n')
-        sys.exit()
+        sys.exit(1)
 
     mtc = sms.stats.multicomp.multipletests(pvals[idx], alpha=0.1, method=method, returnsorted=False)
 
@@ -579,7 +579,7 @@ def spladder_test(options):
 
     ### generate output directory
     outdir = os.path.join(options.outdir, 'testing%s' % non_alt_tag)
-    if options.timestamp == 'y':
+    if options.timestamp:
         outdir = '%s_%s' % (outdir, str(datetime.datetime.now()).replace(' ', '_'))
     if options.labelA != 'condA' and options.labelB != 'condB':
         outdir = '%s_%s_vs_%s' % (outdir, options.labelA, options.labelB)
