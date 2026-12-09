@@ -92,8 +92,6 @@ def default_settings(options):
 
     options.no_reset_conf = False
 
-    options.do_merge_all = False
-
     ### define which output files are written
     options.output_filtered_txt = False
 

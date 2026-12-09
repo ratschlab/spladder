@@ -277,7 +277,7 @@ alignment files, also the path to the indexed reference sequence used for compre
     general marginal and we would not advise to use this setting in general. If you would like to
     try it nevertheless, you can do so with::
 
-        spladder build ... --merge_strat merge_all ...
+        spladder build ... --merge-strat merge_all ...
 
 **Validation**
     SplAdder has the option to validate edges in the graph. This is relevant when working on larger
