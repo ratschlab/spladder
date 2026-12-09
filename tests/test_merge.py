@@ -49,7 +49,7 @@ def _exons(g):
 
 def _options(outdir, **kwargs):
     opts = dict(outdir=str(outdir), confidence=3, merge='merge_graphs', validate_sg=False,
-                chunked_merge=[], chunksize=10, verbose=False, do_merge_all=False)
+                chunked_merge=[], chunksize=10, verbose=False)
     opts.update(kwargs)
     return types.SimpleNamespace(**opts)
 
