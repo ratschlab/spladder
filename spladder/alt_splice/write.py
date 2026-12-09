@@ -4,7 +4,7 @@ import numpy as np
 import h5py
 import gzip
 
-def write_events_txt(fn_out_txt, samples, events, fn_counts, event_idx=None, anno_fn=None, verbose=True):
+def write_events_txt(fn_out_txt, samples, events, fn_counts, event_idx=None, verbose=True):
     
     if events.shape[0] == 0:
         print('WARNING: No events present.', file=sys.stderr)
@@ -12,11 +12,6 @@ def write_events_txt(fn_out_txt, samples, events, fn_counts, event_idx=None, ann
 
     if event_idx is None:
         event_idx = np.arange(events.shape[0])
-
-    if anno_fn is not None:
-       anno = load(anno_fn);
-       anno_names, s_idx = sort([x.name for x in genes])
-       anno = anno[s_idx]
 
     if verbose:
         print('writing %s events in flat txt format to %s' % (events[0].event_type, fn_out_txt))
@@ -26,10 +21,7 @@ def write_events_txt(fn_out_txt, samples, events, fn_counts, event_idx=None, ann
     else:
         fd = open(fn_out_txt, 'wt', encoding='utf-8')
 
-    if anno_fn is not None:
-        gene_header = '\tgene_start\tgene_end'
-    else:
-        gene_header = ''
+    gene_header = ''
 
     if events[0].event_type == 'exon_skip':
         fd.write('chrm\tstrand\tevent_id\tis_annotated\tgene_name%s\te1_start\te1_end\te2_start\te2_end\te3_start\te3_end' % gene_header)
@@ -72,9 +64,6 @@ def write_events_txt(fn_out_txt, samples, events, fn_counts, event_idx=None, ann
         if verbose and ii > 0 and (ii+1) % 1000 == 0:
             print('%i/%i' % (ii+1, event_idx.shape[0]))
         fd.write('%s\t%c\t%s.%i\t%i\t%s' % (events[i].chr, events[i].strand, events[i].event_type, events[i].id, events[i].annotated, events[i].gene_name[0]))
-        if anno_fn is not None:
-            a_idx = anno_names.index(events[i].gene_name[0])
-            fd.write('\t%i\t%i' % (anno[a_idx].start, anno[a_idx].stop))
         
         ### new count chunk needed?
         if i >= chunk_idx_event[1]:

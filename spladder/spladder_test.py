@@ -87,15 +87,6 @@ def _get_gene_expression(options, fname_exp_hdf5, sample_subset=None):
     return (gene_counts[:, sample_idx], samples[sample_idx], sample_idx, gene_ids, gene_symbols)
 
 
-def re_quantify_events(options):
-    """This is a legacy function for testing that requantifies events on a given graph"""
-
-    ev = pickle.load(open(options.fname_event_counts, 'rb'))[0]
-    cov = quantify.quantify_from_graph(ev, np.arange(1000), 'exon_skip', options, fn_merge=sys.argv[1])
-
-    return cov
-
-
 def estimate_dispersion_chunk(gene_counts, matrix, sf, options, idx, log=False):
 
     disp_raw = np.empty((idx.shape[0], 1), dtype='float')
@@ -571,7 +562,6 @@ def spladder_test(options):
 
     ### parse parameters from options object
     options = settings.parse_args(options, identity='test')
-    options.use_exon_counts = False
 
     non_alt_tag = ''
     if options.non_alt_norm:
