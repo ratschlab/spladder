@@ -4,6 +4,7 @@ import numpy as np
 import pickle
 import h5py
 import re
+import pysam
 
 from . import settings
 from . import init
@@ -37,15 +38,25 @@ def prep_annotation(options):
 
     return options
 
+def _append_chrms_from_header(bfn, options):
+    """add the contigs listed in the header of alignment file bfn to the contig lookup"""
+
+    if bfn.lower().endswith('cram'):
+        IN = pysam.AlignmentFile(bfn, 'rc', reference_filename=options.ref_genome)
+    else:
+        IN = pysam.AlignmentFile(bfn, 'rb')
+    options = init.append_chrms([x['SN'] for x in init.parse_header(IN.text)['SQ']], options)
+    IN.close()
+
+    return options
+
 def prep_sparse_bam_filtered(options):
 
     for bfn in options.bam_fnames:
         if bfn.lower().split('.')[-1] in ['bam', 'cram'] and not os.path.exists(re.sub(r'\.[bB][aA][mM]|\.[cC][rR][aA][mM]$', '', bfn) + '.conf_%i' % options.confidence + '.filt.hdf5'):
 
             if not hasattr(options, 'chrm_lookup'):
-                IN = pysam.Samfile(bfn, 'rb')
-                options = append_chrms([x['SN'] for x in parse_header(IN.text)['SQ']], options)
-                IN.close()
+                options = _append_chrms_from_header(bfn, options)
 
             OUT = h5py.File(re.sub(r'\.[bB][aA][mM]|\.[cC][rR][aA][mM]$', '', bfn) + '.conf_%i' % options.confidence + '.filt.hdf5', 'w')
             if options.parallel > 1:
@@ -82,9 +93,7 @@ def prep_sparse_bam_full(options):
             #cnts = dict()
 
             if not hasattr(options, 'chrm_lookup'):
-                IN = pysam.Samfile(bfn, 'rb')
-                options = append_chrms([x['SN'] for x in parse_header(IN.text)['SQ']], options)
-                IN.close()
+                options = _append_chrms_from_header(bfn, options)
 
             OUT = h5py.File(re.sub(r'\.[bB][aA][mM]|\.[cC][rR][aA][mM]$', '', bfn) + '.hdf5', 'w') 
             if options.parallel > 1:
@@ -118,7 +127,7 @@ def prep_sparse_bam_full(options):
 def spladder_prep(options):
 
     ### parse parameters from options object
-    options = settings.parse_args(options)
+    options = settings.parse_args(options, identity='prep')
 
     ### handle annotation prepping
     if options.annotation != '-':
@@ -126,6 +135,11 @@ def spladder_prep(options):
 
     ### convert input BAMs to sparse arrays - filtered case
     if options.sparse_bam and options.bams != '-':
+        ### the read filter is set by the confidence level settings
+        if not hasattr(options, 'read_filter'):
+            options = settings.set_confidence_level(options)
+        if options.parallel > 1 and not os.path.exists(options.tmpdir):
+            os.makedirs(options.tmpdir)
         prep_sparse_bam_filtered(options)
         prep_sparse_bam_full(options)
 
