@@ -39,12 +39,6 @@ def default_settings(options):
 
     options.intron_window = 5000
 
-    ### settings for cassette exons
-    options.cassette_exons = dict()
-    options.cassette_exons['min_cassette_cov'] = 5
-    options.cassette_exons['min_cassette_region'] = 0.9
-    options.cassette_exons['min_cassette_rel_diff'] = 0.5
-
     ### settings for short exon removal
     options.remove_exons = dict()
     options.remove_exons['terminal_short_extend'] = 40
@@ -61,7 +55,6 @@ def default_settings(options):
     options.exon_skip['min_skip_rel_cov'] = 0.05
    #options.exon_skip['max_exon_fold_diff'] = 4
    #options.exon_skip['max_skip_rel_cov'] = 1.5
-    options.exon_skip['intron_tolerance'] = 0
 
     ### settings for verifying mutually exclusive exons
     options.mutex_exons = dict()
