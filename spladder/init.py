@@ -440,11 +440,13 @@ def check_annotation(options, genes):
         k_idx = np.where(~np.isin(gene_names, rm_ids))[0]
         genes = genes[k_idx]
 
-    ### check whether we run unstranded analysis and have to exclude overlapping gene annotations
+    ### check whether genes overlap each other; genes on opposite strands
+    ### only conflict if the data is unstranded (--introns-unstranded)
     if options.filter_overlap_genes:
+        unstranded = getattr(options, 'introns_unstranded', False)
         rm_ids = []
         chrms = np.array([x.chr for x in genes])
-        strands = np.array([x.strand for x in genes])
+        strands = np.array(['.' if unstranded else x.strand for x in genes])
         starts = np.array([x.start for x in genes], dtype='int')
         stops = np.array([x.stop for x in genes], dtype='int')
         for c in np.unique(chrms):
