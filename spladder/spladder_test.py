@@ -643,8 +643,8 @@ def spladder_test(options):
         if options.verbose:
             print('Testing %s events' % event_type)
 
-        options.fname_event_counts = os.path.join(options.outdir, 'merge_graphs_%s_C%i.counts.hdf5' % (event_type, options.confidence))
-        options.fname_events = os.path.join(options.outdir, 'merge_graphs_%s_C%i.pickle' % (event_type, options.confidence))
+        options.fname_event_counts = os.path.join(options.outdir, '%s_%s_C%i.counts.hdf5' % (options.merge, event_type, options.confidence))
+        options.fname_events = os.path.join(options.outdir, '%s_%s_C%i.pickle' % (options.merge, event_type, options.confidence))
 
         ### check whether we have any events at all
         if not os.path.exists(options.fname_event_counts):
