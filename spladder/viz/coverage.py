@@ -14,7 +14,22 @@ import math
 
 from .highlight import *
 
-def _get_counts(chr_name, start, stop, files, intron_cov, intron_cnt=False, verbose=False, collapsed=True, bins=0, size_factors=None, sf_samples=None):
+def _sample_name(fname):
+
+    return re.sub(r'\.([bB][aA][mM]|[cC][rR][aA][mM]|[hH][dD][fF]5|[nN][pP][zZ])$', '', fname.split('/')[-1])
+
+
+def _subsample(files, subsample):
+    """use at most subsample randomly chosen files (fixed seed, without replacement)"""
+
+    if subsample > 0 and len(files) > subsample:
+        sys.stderr.write('NOTE: using %i randomly chosen of the %i alignment files of this group\n' % (subsample, len(files)))
+        npr.seed(23)
+        files = npr.choice(np.array(files), subsample, replace=False)
+    return files
+
+
+def _get_counts(chr_name, start, stop, files, intron_cov, intron_cnt=False, verbose=False, collapsed=True, bins=0, size_factors=None, sf_samples=None, cram_ref=None):
     """Internal function that queries the bam files and produces the counts"""
 
     ### PYSAM CIGAR ENCODING
@@ -34,11 +49,14 @@ def _get_counts(chr_name, start, stop, files, intron_cov, intron_cnt=False, verb
     intron_list = [dict() for i in range(len(files))]
 
     for f_i, fn in enumerate(files):
-        if fn.lower().endswith('bam'):
+        if fn.lower().endswith('bam') or fn.lower().endswith('cram'):
             if verbose:
-                print("reading bam %i of %i" % (f_i + 1, len(files)), file=sys.stdout)  
+                print("reading alignment file %i of %i" % (f_i + 1, len(files)), file=sys.stdout)
             try:
-                infile = pysam.Samfile(str(fn), "rb")
+                if fn.lower().endswith('cram'):
+                    infile = pysam.AlignmentFile(str(fn), "rc", reference_filename=(cram_ref if cram_ref else None))
+                else:
+                    infile = pysam.AlignmentFile(str(fn), "rb")
             except ValueError:
                 print('Could not load file %s - skipping' % fn, file=sys.stderr)
                 continue
@@ -69,6 +87,7 @@ def _get_counts(chr_name, start, stop, files, intron_cov, intron_cnt=False, verb
                                             
                     if not o[0] in [1, 4, 5]:
                         pos += o[1]
+            infile.close()
 
         elif fn.lower().endswith('npz'):
 
@@ -99,13 +118,20 @@ def _get_counts(chr_name, start, stop, files, intron_cov, intron_cnt=False, verb
                         intron_list[f_i][(bam_introns_p[_i, 0] - start, bam_introns_p[_i, 1] - bam_introns_p[_i, 0])] = bam_introns_p[_i, 2]
                     if intron_cov: 
                         intron_counts[f_i,bam_introns_p[_i, 0]:bam_introns_p[_i, 1]] += bam_introns_p[_i, 2] 
+        else:
+            sys.stderr.write('ERROR: unknown alignment file format: %s (supported are BAM, CRAM and NPZ)\n' % fn)
+            sys.exit(1)
 
-    ### handle size factors
+    ### handle size factors (only if they are known for all files)
     sf = np.ones((len(files), ), dtype='float')
     if not size_factors is None:
-        for f, fn in enumerate(files):
-            sample = re.sub(r'(\.[bB][aA][mM]|\.[hH][dD][fF]5)|\.[cC][rR][aA][mM]$', '', fn.split('/')[-1])
-            sf[f] = size_factors[np.where(sf_samples == sample)[0]]
+        samples = [_sample_name(fn) for fn in files]
+        missing = [s for s in samples if not s in sf_samples]
+        if len(missing) > 0:
+            sys.stderr.write('WARNING: no size factors for %s (not part of this SplAdder run); coverage of this group is not normalized\n' % ', '.join(missing))
+        else:
+            for f, sample in enumerate(samples):
+                sf[f] = size_factors[np.where(sf_samples == sample)[0][0]]
     counts /= sf[:, np.newaxis]
 
     if collapsed:
@@ -129,11 +155,7 @@ def heatmap_from_bam(chrm, start, stop, files, subsample = 0, verbose = False,
     """This function takes a list of bam files and a set of coordinates (chrm, start, stop), to 
        plot a coverage heatmap over all files in that region."""
 
-    ### subsampling
-    if subsample > 0 and len(files) > subsample:
-        npr.seed(23)
-        files = np.array(files)
-        files = npr.choice(files, subsample)
+    files = _subsample(files, subsample)
 
     ### augment chromosome name
     #chr_name = 'chr%s' % chrm
@@ -167,9 +189,10 @@ def heatmap_from_bam(chrm, start, stop, files, subsample = 0, verbose = False,
 
 def cov_from_segments(gene, seg_counts, edge_counts, edge_idx, size_factors, ax, sample_idx=None,
                       log=False, cmap_seg=None, cmap_edg=None, xlim=None, grid=False,
-                      order='C'):
+                      order='C', labels=None):
     """This function takes a gene and its corresponding segment and edge counts to
-    produce a coverage overview plot."""
+    produce a coverage overview plot. sample_idx is a list of sample index groups
+    (default: all samples as one group); labels optionally names the groups in a legend."""
 
     if sample_idx is None:
         sample_idx = [np.arange(seg_counts.shape[1])]
@@ -181,28 +204,29 @@ def cov_from_segments(gene, seg_counts, edge_counts, edge_idx, size_factors, ax,
     if cmap_edg is None:
         cmap_edg = plt.get_cmap('tab10')
 
+    ymax = 0
     ### iterate over segments
     for j in range(gene.segmentgraph.segments.shape[1]):
         s = gene.segmentgraph.segments[:, j]
         ### iterate over samples
         for c, curr_idx in enumerate(sample_idx):
 
-            counts = seg_counts[j, curr_idx]
-
-            ### size factor correction
-            counts /= size_factors[curr_idx]
+            counts = seg_counts[j, curr_idx] / size_factors[curr_idx]
 
             if log:
                 counts = np.log10(counts + 1)
 
+            label = labels[c] if (labels is not None and j == 0) else None
             ### plot segment over all samples (including uncertainty region)
             if counts.shape[0] == 1:
-                ax.plot(s, [counts[0], counts[0]], '-', color=cmap_seg(norm(c)), linewidth=1)
+                ax.plot(s, [counts[0], counts[0]], '-', color=cmap_seg(norm(c)), linewidth=1, label=label)
+                ymax = max(ymax, counts[0])
             elif counts.shape[0] > 1:
                 stderr = spst.sem(counts)
                 mean = np.mean(counts)
                 ax.fill_between(s, mean-stderr, mean+stderr, color=cmap_seg(norm(c)), alpha=0.2, edgecolor='none', linewidth=0)
-                ax.plot(s, [mean, mean], '-', color=cmap_seg(norm(c)), linewidth=0.5)
+                ax.plot(s, [mean, mean], '-', color=cmap_seg(norm(c)), linewidth=0.5, label=label)
+                ymax = max(ymax, mean + stderr)
 
     ### iterate over intron edges
     for j in range(edge_idx.shape[0]):
@@ -210,15 +234,14 @@ def cov_from_segments(gene, seg_counts, edge_counts, edge_idx, size_factors, ax,
         for c, curr_idx in enumerate(sample_idx):
             [s, t] = np.unravel_index(edge_idx[j], gene.segmentgraph.seg_edges.shape, order=order) 
 
-            counts = edge_counts[j, curr_idx]
-
-            ### size factor correction
-            counts /= size_factors[curr_idx]
+            counts = edge_counts[j, curr_idx] / size_factors[curr_idx]
 
             if log:
                 counts = np.log10(counts + 1)
 
-            add_intron_patch2(ax, gene.segmentgraph.segments[1, s], gene.segmentgraph.segments[0, t], np.mean(counts), color=cmap_edg(norm(c)))
+            if counts.shape[0] > 0:
+                add_intron_patch2(ax, gene.segmentgraph.segments[1, s], gene.segmentgraph.segments[0, t], np.mean(counts), color=cmap_edg(norm(c)))
+                ymax = max(ymax, np.mean(counts))
 
     if xlim is not None:
         ax.set_xlim(xlim)
@@ -228,7 +251,12 @@ def cov_from_segments(gene, seg_counts, edge_counts, edge_idx, size_factors, ax,
         ax.grid(visible=True, which='major', linestyle='--', linewidth=0.2, color='#222222')
         ax.xaxis.grid(False)
 
-    ax.set_ylim([0, int(seg_counts.max() * 1.1)])
+    ### the y range covers what was drawn (after normalization / log), also over several genes on this axis
+    ymax = max(ymax, getattr(ax, '_spladder_seg_ymax', 0))
+    ax._spladder_seg_ymax = ymax
+    ax.set_ylim([0, ymax * 1.1 if ymax > 0 else 1])
+    if labels is not None:
+        ax.legend()
 
 def cov_from_bam(chrm, start, stop, files, subsample=0, verbose=False,
                  bins=None, log=False, ax=None, ymax=0, outfile=None,
@@ -236,21 +264,17 @@ def cov_from_bam(chrm, start, stop, files, subsample=0, verbose=False,
                  intron_cov=False, intron_cnt=False, marker_pos=None, col_idx=None,
                  color_cov='blue', color_intron_cov='red', color_intron_edge='green', 
                  grid=False, strand=None, highlight=None, highlight_color='magenta', highlight_label=None,
-                 min_intron_cnt=0, return_legend_handle=False, label=None, size_factors=None, sf_samples=None):
+                 min_intron_cnt=0, return_legend_handle=False, label=None, size_factors=None, sf_samples=None, cram_ref=None):
     """This function takes a list of bam files and a set of coordinates (chrm, start, stop), to 
        plot a coverage overview of that files in that region."""
 
-    ### subsampling
-    if subsample > 0 and len(files) > subsample:
-        npr.seed(23)
-        files = np.array(files)
-        files = npr.choice(files, subsample)
+    files = _subsample(files, subsample)
 
     ### augment chromosome name
     #chr_name = 'chr%s' % chrm
     chr_name = chrm
 
-    (counts, intron_counts, intron_list) = _get_counts(chr_name, start, stop, files, intron_cov, intron_cnt, verbose, collapsed=True, size_factors=size_factors, sf_samples=sf_samples)
+    (counts, intron_counts, intron_list) = _get_counts(chr_name, start, stop, files, intron_cov, intron_cnt, verbose, collapsed=True, size_factors=size_factors, sf_samples=sf_samples, cram_ref=cram_ref)
 
     ### get mean counts over all bam files
     counts /= len(files)

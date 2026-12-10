@@ -1,4 +1,4 @@
-""" This module is concerned with functions that are specific to our identity (matlab vs python)"""
+""" This module contains helper functions to load the data needed for visualization"""
 
 import copy
 import pickle
@@ -10,31 +10,39 @@ import sys
 
 from . import helpers as hp
 
-### return a gene object
-def get_gene(gene):
-    """This function returns a deep copy of the gene object"""
 
-    return copy.deepcopy(gene)
-
-
-def _get_gene_fname(outdir, confidence, validate_sg):
+def _get_gene_fname(outdir, confidence, merge, validate_sg):
 
     val_tag = ''
     if validate_sg:
         val_tag = '.validated'
-    return os.path.join(outdir, 'spladder', 'genes_graph_conf%s.merge_graphs%s.pickle' % (confidence, val_tag))
+    return os.path.join(outdir, 'spladder', 'genes_graph_conf%s.%s%s.pickle' % (confidence, merge, val_tag))
 
 
-def get_gene_names(outdir, confidence, validate_sg, verbose):
+def get_gene_fname(options):
+
+    return _get_gene_fname(options.outdir, options.confidence, options.merge, options.validate_sg)
+
+
+def _get_event_fname(outdir, event_type, confidence, merge, suffix='pickle'):
+
+    return os.path.join(outdir, '%s_%s_C%s.%s' % (merge, event_type, confidence, suffix))
+
+
+def get_gene_names(outdir, confidence, merge, validate_sg, verbose):
     """Return the list of gene names used in this run"""
-    
-    gene_file = _get_gene_fname(outdir, confidence, validate_sg)
-    gene_name_file = re.sub(r'.pickle$', '', gene_file) + '.names.pickle'
-    if not os.path.exists(gene_name_file):
+
+    gene_file = _get_gene_fname(outdir, confidence, merge, validate_sg)
+    if not os.path.exists(gene_file):
+        sys.stderr.write('ERROR: no splicing graphs found for merge strategy %s, confidence level %s%s (%s does not exist). Please check -M, -c and -V.\n' % (merge, confidence, ' and validated graphs' if validate_sg else '', gene_file))
+        sys.exit(1)
+    ### earlier versions cached names cut at the first '.' in <gene_file>.names.pickle
+    gene_name_file = re.sub(r'.pickle$', '', gene_file) + '.gene_names.pickle'
+    if not os.path.exists(gene_name_file) or os.path.getmtime(gene_name_file) < os.path.getmtime(gene_file):
         if verbose:
             print('Generating list of gene names for easy access')
-        tmp_genes = load_genes(outdir, confidence, validate_sg, verbose)
-        gene_names = np.array([x.name.split('.')[0] for x in tmp_genes])
+        tmp_genes = load_genes(outdir, confidence, merge, validate_sg, verbose)
+        gene_names = np.array([x.name for x in tmp_genes], dtype='str')
         pickle.dump(gene_names, open(gene_name_file, 'wb'), -1)
     else:
         gene_names = pickle.load(open(gene_name_file, 'rb'), encoding='latin1')
@@ -42,58 +50,65 @@ def get_gene_names(outdir, confidence, validate_sg, verbose):
     return gene_names
 
 
-### load the gene list in the right format
-def load_genes(outdir, confidence, validate_sg, verbose, idx=None, genes=None):
+def _strip_version(name):
+    """remove a trailing version number, e.g., ENSG00000101412.13 -> ENSG00000101412"""
+
+    return re.sub(r'\.[0-9]+$', '', name)
+
+
+def find_gene_idx(gene_name, all_gene_names):
+    """Return the index of gene_name in all_gene_names. Names are compared as given;
+    if there is no exact match, they are compared without a trailing version number."""
+
+    idx = np.where(all_gene_names == gene_name)[0]
+    if idx.shape[0] == 0:
+        idx = np.where(np.array([_strip_version(x) for x in all_gene_names]) == _strip_version(gene_name))[0]
+    if idx.shape[0] == 0:
+        sys.stderr.write('ERROR: provided gene ID "%s" could not be found, please check for correctness\n' % gene_name)
+        sys.exit(1)
+    if idx.shape[0] > 1:
+        sys.stderr.write('ERROR: provided gene ID "%s" matches several genes (%s), please provide the full gene ID\n' % (gene_name, ', '.join(all_gene_names[idx])))
+        sys.exit(1)
+
+    return idx[0]
+
+
+def load_genes(outdir, confidence, merge, validate_sg, verbose, idx=None):
     """This is a helper function to load the gene data from file"""
 
-    if not genes is None:
-        if not idx is None:
-            return copy.deepcopy(genes[idx])
-    else:
-        gene_file = _get_gene_fname(outdir, confidence, validate_sg)
-
-        if verbose:
-            print('loading annotation information from %s' % gene_file)
-        if idx is None:
-            (genes, events) = pickle.load(open(gene_file, 'rb'), encoding='latin1')
-        else:
-            gene_db_file = re.sub(r'.pickle$', '', gene_file) + '.db.pickle'
-            gene_idx_file = re.sub(r'.pickle$', '', gene_file) + '.idx.pickle'
-            if os.path.exists(gene_idx_file):
-                genes = []
-                offsets = pickle.load(open(gene_idx_file, 'rb'))
-                gene_handle = open(gene_db_file, 'rb')
-                if not hasattr(idx, '__iter__'):
-                    idx = [idx]
-                for e in idx:
-                    gene_handle.seek(offsets[e], 0)
-                    genes.append(pickle.load(gene_handle), encoding='latin1')
-                genes = np.array(genes)
-            else:
-                (genes, events) = pickle.load(open(gene_file, 'rb'), encoding='latin1')
-                genes = genes[idx]
+    gene_file = _get_gene_fname(outdir, confidence, merge, validate_sg)
+    if verbose:
+        print('loading annotation information from %s' % gene_file)
+    (genes, _) = pickle.load(open(gene_file, 'rb'), encoding='latin1')
+    if idx is not None:
+        genes = genes[idx]
 
     return genes
 
 
 ### load a single event from file
-def load_events(event_info, outdir, confidence, verbose):
+def load_events(event_info, outdir, confidence, merge, verbose):
+    """event_info: list of [event_type, event_idx] (0-based index into the event file)"""
 
-    event_list = [] 
+    event_info = np.array(event_info, dtype='object').reshape((-1, 2))
+    event_list = []
     for event_type in np.unique(event_info[:, 0]):
-        event_file = os.path.join(outdir, 'merge_graphs_%s_C%s.pickle' % (event_type, confidence))
+        event_file = _get_event_fname(outdir, event_type, confidence, merge)
         event_db_file = re.sub(r'.pickle$', '', event_file) + '.db.pickle'
         event_idx_file = re.sub(r'.pickle$', '', event_file) + '.idx.pickle'
         s_idx = np.where(event_info[:, 0] == event_type)[0]
-        if not os.path.exists(event_db_file):
+        if not os.path.exists(event_file):
+            sys.stderr.write('ERROR: no events of type %s found (%s does not exist)\n' % (event_type, event_file))
+            sys.exit(1)
+        if not os.path.exists(event_db_file) or os.path.getmtime(event_db_file) < os.path.getmtime(event_file):
             if verbose:
                 print('Indexing event files for faster future access')
-            events = pickle.load(open(os.path.join(outdir, 'merge_graphs_%s_C%s.pickle' % (event_type, confidence)),'rb'), encoding='latin1')
+            events = pickle.load(open(event_file, 'rb'), encoding='latin1')
             out_db = open(event_db_file, 'wb')
             out_idx = open(event_idx_file, 'wb')
             offsets = []
             for o, obj in enumerate(events):
-                if o > 0 and o % 1000 == 0:
+                if verbose and o > 0 and o % 1000 == 0:
                     sys.stdout.write('.')
                     if o % 10000 == 0:
                         sys.stdout.write('%i\n' % o)
@@ -103,21 +118,27 @@ def load_events(event_info, outdir, confidence, verbose):
             pickle.dump(offsets, out_idx, -1)
             out_db.close()
             out_idx.close()
+        offsets = pickle.load(open(event_idx_file, 'rb'))
+        with open(event_db_file, 'rb') as events_handle:
             for e in s_idx:
-                event_list.append(events[int(event_info[e, 1])])
-        else:
-            offsets = pickle.load(open(event_idx_file, 'rb'))
-            events_handle = open(event_db_file, 'rb')
-            for e in s_idx:
-                events_handle.seek(offsets[int(event_info[e, 1])], 0)
+                eidx = int(event_info[e, 1])
+                if eidx < 0 or eidx >= len(offsets):
+                    sys.stderr.write('ERROR: event %s.%i does not exist (there are %i events of this type)\n' % (event_type, eidx + 1, len(offsets)))
+                    sys.exit(1)
+                events_handle.seek(offsets[eidx], 0)
                 event_list.append(pickle.load(events_handle))
 
     return event_list
 
-def get_event_ids_from_gene(gene_id, event_type, outdir, confidence):
-    
+
+def get_event_ids_from_gene(gene_id, event_type, outdir, confidence, merge):
+    """Return the indices of all confirmed events of the given type in gene gene_id"""
+
     eids = []
-    IN = h5py.File(os.path.join(outdir, 'merge_graphs_%s_C%i.counts.hdf5' % (event_type, confidence)), 'r')
+    fname = _get_event_fname(outdir, event_type, confidence, merge, suffix='counts.hdf5')
+    if not os.path.exists(fname):
+        return eids
+    IN = h5py.File(fname, 'r')
     if 'conf_idx' in IN and IN['conf_idx'].shape[0] > 0:
         cidx = IN['conf_idx'][:]
         gidx = np.where(IN['gene_idx'][:] == gene_id)[0]
@@ -127,63 +148,21 @@ def get_event_ids_from_gene(gene_id, event_type, outdir, confidence):
     return eids
 
 
-def get_gene_ids(options, gene_names=None):
+def get_seg_counts(gid, outdir, confidence, merge, validate_sg):
 
-    gids = []
-    
-    if gene_names is not None:
-        for g in gene_names:
-            event_type = re.sub(r'_[0-9]*$', '', g[1])
-            IN = h5py.File(os.path.join(options.outdir, 'merge_graphs_%s_C%i.counts.hdf5' % (event_type, options.confidence)), 'r')
-            gids.append([np.where(IN['gene_names'][:] == g[0])[0][0], g[1]])
-            IN.close()
-    elif options.event_id is None:
-        for event_type in options.event_types:
-            IN = h5py.File(os.path.join(options.outdir, 'merge_graphs_%s_C%i.counts.hdf5' % (event_type, options.confidence)), 'r')
-            if 'conf_idx' in IN and IN['conf_idx'].shape[0] > 0:
-                gids.append([IN['gene_idx'][:][IN['conf_idx'][:]], None])
-            IN.close()
+    fname = re.sub(r'.pickle$', '.count.hdf5', _get_gene_fname(outdir, confidence, merge, validate_sg))
+    IN = h5py.File(fname, 'r')
+    ### read only the rows of this gene (indices are sorted)
+    idx = np.where(IN['gene_ids_edges'][:].ravel() == gid)[0]
+    if idx.shape[0] > 0:
+        edges = IN['edges'][idx, :]
+        edge_idx = IN['edge_idx'][idx].astype('int')
     else:
-        IN = h5py.File(os.path.join(options.outdir, 'merge_graphs_%s_C%i.counts.hdf5' % (re.sub(r'_[0-9]*$', '', options.event_id), options.confidence)), 'r')
-        gids.append([IN['gene_idx'][int(options.event_id.split('_')[-1])].astype('int'), options.event_id])
-        IN.close()
-
-    return gids
-
-def get_conf_events(options, gid):
-
-    event_info = []
-
-    for event_type in options.event_types:
-        if event_type not in ["exon_skip","intron_retention","alt_3prime","alt_5prime","mult_exon_skip","mutex_exons"]:
-            raise Exception('Unknown event type: %s' % event_type)
-        IN = h5py.File(os.path.join(options.outdir, 'merge_graphs_%s_C%i.counts.hdf5' % (event_type, options.confidence)), 'r')
-        if 'conf_idx' in IN and IN['conf_idx'].shape[0] > 0:
-            conf_idx = IN['conf_idx'][:]
-            k_idx = np.where(np.isin(IN['gene_idx'][:][conf_idx], gid))[0]
-            if k_idx.shape[0] > 0:
-                event_info.extend([[event_type, x] for x in conf_idx[k_idx]])
-        IN.close()
-
-    return np.array(event_info, dtype='str')
-
-
-def get_seg_counts(gid, outdir, confidence, validate_sg):
-
-    if validate_sg:
-        IN = h5py.File(os.path.join(outdir, 'spladder', 'genes_graph_conf%i.merge_graphs.validated.count.hdf5' % confidence), 'r')
-    else:
-        IN = h5py.File(os.path.join(outdir, 'spladder', 'genes_graph_conf%i.merge_graphs.count.hdf5' % confidence), 'r')
-    idx = np.where(IN['gene_ids_edges'][:] == gid)[0]
-    edges = IN['edges'][idx, :]
-    edge_idx = IN['edge_idx'][:][idx].astype('int')
-    idx = np.where(IN['gene_ids_segs'][:] == gid)[0]
+        edges = np.zeros((0, IN['edges'].shape[1]))
+        edge_idx = np.zeros((0,), dtype='int')
+    idx = np.where(IN['gene_ids_segs'][:].ravel() == gid)[0]
     segments = IN['segments'][idx, :]
     samples = hp.decodeUTF8(IN['samples'][:])
     IN.close()
 
     return (segments, edges, edge_idx, samples)
-
-def stack_exons(exons1, exons2):
-    
-    return np.r_[exons1, exons2]
