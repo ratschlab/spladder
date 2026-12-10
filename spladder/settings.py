@@ -39,12 +39,6 @@ def default_settings(options):
 
     options.intron_window = 5000
 
-    ### settings for cassette exons
-    options.cassette_exons = dict()
-    options.cassette_exons['min_cassette_cov'] = 5
-    options.cassette_exons['min_cassette_region'] = 0.9
-    options.cassette_exons['min_cassette_rel_diff'] = 0.5
-
     ### settings for short exon removal
     options.remove_exons = dict()
     options.remove_exons['terminal_short_extend'] = 40
@@ -61,7 +55,6 @@ def default_settings(options):
     options.exon_skip['min_skip_rel_cov'] = 0.05
    #options.exon_skip['max_exon_fold_diff'] = 4
    #options.exon_skip['max_skip_rel_cov'] = 1.5
-    options.exon_skip['intron_tolerance'] = 0
 
     ### settings for verifying mutually exclusive exons
     options.mutex_exons = dict()
@@ -152,6 +145,16 @@ def parse_args(options, identity='main'):
             print('ERROR: Annotation file %s can not be found\n\n' % options.annotation, file=sys.stderr)
             sys.exit(2)
         
+    ### options specific for prep mode: annotation and alignments are both optional
+    if identity == 'prep':
+        if options.annotation == '-' and options.bams == '-':
+            print('ERROR: Nothing to prepare - please provide an annotation (-a) and/or alignment files (-b)', file=sys.stderr)
+            sys.exit(2)
+        if options.annotation != '-' and not os.path.isfile(options.annotation):
+            print('ERROR: Annotation file %s can not be found\n\n' % options.annotation, file=sys.stderr)
+            sys.exit(2)
+        options.bam_fnames = options.bams.strip(',').split(',') if options.bams != '-' else []
+
     if identity == 'test':
         if options.conditionA == '-':
             print('ERROR: At least one sample for condition A required', file=sys.stderr)
@@ -171,7 +174,7 @@ def parse_args(options, identity='main'):
 
     ### check if we got a list of bam files in a text file instead of a comma separated list
     if len(options.bam_fnames) > 0 and options.bams != '-':
-        if identity == 'main' and options.bam_fnames[0].split('.')[-1] == 'txt':
+        if identity in ['main', 'prep'] and options.bam_fnames[0].split('.')[-1] == 'txt':
             options.bam_fnames = [str(x) for x in np.atleast_1d(np.loadtxt(options.bam_fnames[0], dtype='str'))]
 
         ### check existence of alignment files

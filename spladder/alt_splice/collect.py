@@ -63,9 +63,7 @@ def collect_events(options):
 
         sample = options.samples[i]
 
-        if hasattr(options, 'spladderfile') and options.spladderfile != '-':
-            genes_fnames = options.spladderfile
-        elif options.merge == 'single':
+        if options.merge == 'single':
             genes_fnames = '%s/spladder/genes_graph_conf%i.%s.pickle' % (options.outdir, options.confidence, options.samples[i])
         else:
             genes_fnames = '%s/spladder/genes_graph_conf%i.%s%s.pickle' % (options.outdir, options.confidence, options.merge, validate_tag)

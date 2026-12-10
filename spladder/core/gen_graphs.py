@@ -30,11 +30,6 @@ def gen_graphs(genes, bam_fnames, options=None):
     # build splice graph for all genes 
     ##############################################################################%%
     print('Generating splice graph ...', file=fd_log)
-    ### merge exons if possible / reduce graph
-    ### originially implemented for ESTs, reduces complexity, 
-    ### but removes alternative transcript starts and ends !
-    if options.infer_sg:
-        genes = infer_splice_graph(genes)
 
     ### sort exons by start position in ascending order
     for ix in range(genes.shape[0]):

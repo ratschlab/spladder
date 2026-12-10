@@ -87,15 +87,6 @@ def _get_gene_expression(options, fname_exp_hdf5, sample_subset=None):
     return (gene_counts[:, sample_idx], samples[sample_idx], sample_idx, gene_ids, gene_symbols)
 
 
-def re_quantify_events(options):
-    """This is a legacy function for testing that requantifies events on a given graph"""
-
-    ev = pickle.load(open(options.fname_event_counts, 'rb'))[0]
-    cov = quantify.quantify_from_graph(ev, np.arange(1000), 'exon_skip', options, fn_merge=sys.argv[1])
-
-    return cov
-
-
 def estimate_dispersion_chunk(gene_counts, matrix, sf, options, idx, log=False):
 
     disp_raw = np.empty((idx.shape[0], 1), dtype='float')
@@ -216,7 +207,7 @@ def fit_dispersion(counts, disp_raw, disp_conv, sf, options, dmatrix1, event_typ
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            modGamma = sm.GLM(disp_raw[idx], matrix, family=sm.families.Gamma(sm.families.links.identity()))
+            modGamma = sm.GLM(disp_raw[idx], matrix, family=sm.families.Gamma(sm.families.links.Identity()))
             try:
                 Lambda = modGamma.fit().params
             except ValueError:
@@ -409,8 +400,8 @@ def test_count_chunk(gene_counts, disp_adj, sf, dmatrix0, dmatrix1, options, tes
         try:
             result0 = modNB0.fit()
             result1 = modNB1.fit()
-        except:
-            print('\nWARNING: SVD did not converge - skipping', file=sys.stderr)
+        except Exception as e:
+            print('\nWARNING: model fit failed (%s) - skipping' % str(e), file=sys.stderr)
             #traceback.print_exc(file=sys.stderr)
             continue
 
@@ -489,7 +480,7 @@ def adj_pval(pvals, options):
         method = 'tsbh'
     else:
         sys.stderr.write('ERROR: The methods for multiple test correction can only accept \'Bonferroni\', \'Holm\', \'Hochberg\', \'Hommel\', \'BH\', \'BY\' or \'TSBH\' as its input.\n')
-        sys.exit()
+        sys.exit(1)
 
     mtc = sms.stats.multicomp.multipletests(pvals[idx], alpha=0.1, method=method, returnsorted=False)
 
@@ -509,7 +500,7 @@ def calculate_varPrior(disp_raw, disp_fitted, idx, varLogDispSamp):
     return max(varPrior, 0.1)
 
 
-def run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx, r_idx=None):
+def run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx):
 
     ### estimate dispersion
     (disp_raw, disp_raw_conv) = estimate_dispersion(cov, dmatrix1, sf, options, event_type)
@@ -522,10 +513,6 @@ def run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx, r_id
 
     ### do test
     pvals = test_count(cov, disp_adj, sf, dmatrix0, dmatrix1, options, test_idx)
-
-    ### revert from unique
-    if r_idx is not None:
-        pvals = pvals[r_idx]
 
     ### reshape and adjust p-values
     pvals = pvals.reshape((2, int(pvals.shape[0] / 2))).T
@@ -571,7 +558,6 @@ def spladder_test(options):
 
     ### parse parameters from options object
     options = settings.parse_args(options, identity='test')
-    options.use_exon_counts = False
 
     non_alt_tag = ''
     if options.non_alt_norm:
@@ -579,7 +565,7 @@ def spladder_test(options):
 
     ### generate output directory
     outdir = os.path.join(options.outdir, 'testing%s' % non_alt_tag)
-    if options.timestamp == 'y':
+    if options.timestamp:
         outdir = '%s_%s' % (outdir, str(datetime.datetime.now()).replace(' ', '_'))
     if options.labelA != 'condA' and options.labelB != 'condB':
         outdir = '%s_%s_vs_%s' % (outdir, options.labelA, options.labelB)
@@ -666,7 +652,7 @@ def spladder_test(options):
                 continue
 
         ### quantify events
-        (cov, psi, gene_idx, event_idx, event_ids, event_samples) = quantify.quantify_from_counted_events(options.fname_event_counts, idx1, idx2, event_type, options, gen_event_ids=False, high_mem=options.high_memory)
+        (cov, psi, gene_idx, event_idx, event_samples) = quantify.quantify_from_counted_events(options.fname_event_counts, idx1, idx2, event_type, options, high_mem=options.high_memory)
 
         ### load confident events (for coordinate use later)
         events = None
@@ -730,8 +716,6 @@ def spladder_test(options):
         event_idx = event_idx[k_idx]
         events = events[k_idx]
         gene_idx = gene_idx[k_idx]
-        if not event_ids is None:
-            event_ids = [x[k_idx] for x in event_ids]
         k_idx1 = k_idx1[k_idx]
         k_idx2 = k_idx2[k_idx]
         delta_psi = delta_psi[k_idx]
@@ -739,8 +723,6 @@ def spladder_test(options):
         cov[0] = np.around(np.hstack([cov[0], curr_gene_counts + 0.5]))
         cov[1] = np.around(np.hstack([cov[1], curr_gene_counts + 0.5]))
         cov = np.vstack(cov)
-        if not event_ids is None:
-            event_ids = np.hstack(event_ids)
         test_idx = np.r_[k_idx1, k_idx2]
 
         tidx = np.arange(idx1.shape[0])
@@ -780,13 +762,6 @@ def spladder_test(options):
             old = np.sum(k_idx1 | k_idx2)
             now = np.sum((k_idx1 | k_idx2) & k_idx3)
             print('Excluding %i fof %i events from testing due to current delta PSI threshold of %.2f. Testing %i events.' % (old - now, old, options.min_dpsi,now))
-
-        ### make event splice forms unique to prevent unnecessary tests
-        if not event_ids is None:
-            event_ids, u_idx, r_idx = np.unique(event_ids, return_index=True, return_inverse=True)
-            test_idx = test_idx[u_idx]
-            if options.verbose:
-                print('Consider %i unique event splice forms for testing' % u_idx.shape[0])
 
         ### run testing
         try:

@@ -50,6 +50,8 @@ def post_process_event_struct(events, options):
     print('\nRemove 0-length intron events')
     is_valid = np.array([_.get_intron_lens().min() > 0 for _ in events], dtype='bool')
     events = events[is_valid]
+    if events.shape[0] == 0:
+        return events
    
     ### sort events by all coordinates
     events = sort_events_full(events, options) 

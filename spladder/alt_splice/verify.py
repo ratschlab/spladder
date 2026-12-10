@@ -479,23 +479,18 @@ def verify_wrapper(ev, genes, gidx_min, gene_ids_edges, gene_ids_segs, edge_idx,
             genes[_g_idx].segmentgraph = Segmentgraph(genes[_g_idx])
             genes[_g_idx].to_sparse()
 
-        ### there are no edges present in the event
-        if gene_ids_edges.shape[0] == 0:
-            ver, info = verify_empty(event_type)
-            counts.append(np.array([info]))
-            verified.append([ver for _ in sample_idx])
-            continue
+        if isinstance(sample_idx, int):
+            sample_idx = [sample_idx]
 
-        gr_idx_segs = np.where(gene_ids_segs == g_idx)[0]
+        ### there are no edges present in the event
         gr_idx_edges = np.where(gene_ids_edges == g_idx)[0]
         if gr_idx_edges.shape[0] == 0:
             ver, info = verify_empty(event_type)
-            counts.append(np.array([info]))
-            verified.append([ver for _ in sample_idx])
+            counts.append(np.tile(info, (len(sample_idx), 1)))
+            verified.append(np.array([ver for _ in sample_idx], dtype='bool'))
             continue
 
-        if isinstance(sample_idx, int):
-            sample_idx = [sample_idx]
+        gr_idx_segs = np.where(gene_ids_segs == g_idx)[0]
 
         ### laod relevant count data from HDF5
         segments = np.atleast_2d(IN['segments'][gr_idx_segs, :])[:, sample_idx]

@@ -15,18 +15,22 @@ if __package__ is None:
 from .utils import *
 from .init import *
 
+def _open_alignment_file(fname, cram_ref=None):
+
+    if not re.search(r'\.[bB][aA][mM]$', fname) is None:
+        return pysam.AlignmentFile(fname, 'rb')
+    elif not re.search(r'\.[cC][rR][aA][mM]$', fname) is None:
+        return pysam.AlignmentFile(fname, 'rc', reference_filename=cram_ref, ignore_truncation=True)
+    else:
+        sys.stderr.write('Error: Unknown input alignment format for: %s\n' % fname)
+        sys.exit(1)
+
+
 def get_reads(fname, chr_name, start, stop, strand=None, filter=None, mapped=True, spliced=True, var_aware=None, collapse=False, primary_only=False, no_mm=False, mm_tag='NM', cram_ref=None, unoriented_both=False):
     """Spliced alignments with XS tag count towards the intron list of that strand
     (introns_p / introns_m). Alignments without XS tag count towards introns_p and,
     if unoriented_both is set, also towards introns_m."""
     
-    if not re.search(r'\.[bB][aA][mM]$', fname) is None:
-        infile = pysam.AlignmentFile(fname, 'rb')
-    elif not re.search(r'\.[cC][rR][aA][mM]$', fname) is None:
-        infile = pysam.AlignmentFile(fname, 'rc', reference_filename=cram_ref, ignore_truncation=True)
-    else:
-        sys.stderr.write('Error: Unknown input alignment format for: %s\n' % fname)
-
     ### vectors to build sparse matrix
     i = []
     j = []
@@ -47,6 +51,7 @@ def get_reads(fname, chr_name, start, stop, strand=None, filter=None, mapped=Tru
     if chr_name == 'MT':
         return (read_matrix, np.zeros(shape=(0, 3), dtype='uint32'), np.zeros(shape=(0, 3), dtype='uint32'))
 
+    infile = _open_alignment_file(fname, cram_ref)
     if infile.gettid(chr_name) > -1:
         ### pysam query is zero based in position (results are as well), all intervals are pythonic half open
         for read in infile.fetch(chr_name, start, stop, until_eof=True):
@@ -91,7 +96,7 @@ def get_reads(fname, chr_name, start, stop, strand=None, filter=None, mapped=Tru
                     else:
                         _start = p - int(start)
                         _len = int(o[1])
-                    _stop = min(_start + _len, int(stop))
+                    _stop = min(_start + _len, length)
                     if _stop < 0 or _start > length:
                         p += o[1]
                         continue
@@ -135,6 +140,7 @@ def get_reads(fname, chr_name, start, stop, strand=None, filter=None, mapped=Tru
                     _l = min(len(i), _k + step)
                     read_matrix += scipy.sparse.coo_matrix((np.ones(_l - _k), (i[_k:_l], j[_k:_l])), shape = (read_cnt, stop - start), dtype='bool')                
                     _k = _l
+    infile.close()
 
     ### convert introns into scipy array
     if len(introns_p) >= 1:
@@ -166,11 +172,11 @@ def add_reads_from_bam(blocks, filenames, types, filter=None, var_aware=False, p
         print('add_reads_from_bam: nothing to do')
         return
 
-    verbose = False
-    pair = False
+    for ttype in types:
+        if ttype not in ['exon_track', 'intron_list']:
+            raise ValueError('add_reads_from_bam: unknown type of data requested: %s' % ttype)
 
-    pair = ('pair_coverage' in types)
-    clipped = False
+    verbose = False
 
     if type(blocks).__module__ != 'numpy':
         blocks = np.array([blocks])
@@ -187,16 +193,8 @@ def add_reads_from_bam(blocks, filenames, types, filter=None, var_aware=False, p
         ## get data from bam
         if 'exon_track' in types:
             (introns_p, introns_m, coverage) = get_all_data(blocks[b], filenames, filter=filter, var_aware=var_aware, primary_only=primary_only, no_mm=no_mm, mm_tag=mm_tag, cram_ref=cram_ref) 
-        if 'mapped_exon_track' in types:
-            (introns_p, introns_m, mapped_coverage) = get_all_data(blocks[b], filenames, spliced=False, filter=filter, var_aware=var_aware, primary_only=primary_only, no_mm=no_mm, mm_tag=mm_tag, cram_ref=cram_ref) 
-        if 'spliced_exon_track' in types:
-            (introns_p, introns_m, spliced_coverage) = get_all_data(blocks[b], filenames, mapped=False, filter=filter, var_aware=var_aware, primary_only=primary_only, no_mm=no_mm, mm_tag=mm_tag, cram_ref=cram_ref, unoriented_both=unoriented_both, ignore_xs=ignore_xs) 
-        if 'polya_signal_track' in types:
-            (introns_p, introns_m, polya_signals) = get_all_data_uncollapsed(blocks[b], filenames, filter=filter, clipped=True, var_aware=var_aware, primary_only=primary_only, no_mm=no_mm, mm_tag=mm_tag, cram_ref=cram_ref)
-        if 'end_signal_track' in types:
-            (introns_p, introns_m, read_end_signals) = get_all_data_uncollapsed(blocks[b], filenames, filter=filter, var_aware=var_aware, primary_only=primary_only, no_mm=no_mm, mm_tag=mm_tag, cram_ref=cram_ref)
 
-        if 'intron_list' in types or 'intron_track' in types:
+        if 'intron_list' in types:
             if introns_p is None:
                 (introns_p, introns_m, spliced_coverage) = get_all_data(blocks[b], filenames, mapped=False, filter=filter, var_aware=var_aware, primary_only=primary_only, no_mm=no_mm, mm_tag=mm_tag, cram_ref=cram_ref, unoriented_both=unoriented_both, ignore_xs=ignore_xs)
         if not introns_p is None:
@@ -212,29 +210,6 @@ def add_reads_from_bam(blocks, filenames, types, filter=None, var_aware=False, p
             ##############################################################################
             if ttype == 'exon_track':
                 tracks = np.r_[tracks, coverage] 
-            ## add mapped exon track to block
-            ##############################################################################
-            elif ttype == 'mapped_exon_track':
-                tracks = np.r_[tracks, mapped_coverage] 
-            ## add spliced exon track to block
-            ##############################################################################
-            elif ttype == 'spliced_exon_track':
-                tracks = np.r_[tracks, spliced_coverage] 
-            ## add intron coverage track to block
-            ##############################################################################
-            elif ttype == 'intron_track':
-                intron_coverage = np.zeros((1, block_len))
-                if introns_p.shape[0] > 0:
-                    for k in range(introns_p.shape[0]):
-                        from_pos = max(0, introns_p[k, 0])
-                        to_pos = min(block_len, introns_p[k, 1])
-                        intron_coverage[from_pos:to_pos] += introns_p[k, 2]
-                if introns_m.shape[0] > 0:
-                    for k in range(introns_m.shape[0]):
-                        from_pos = max(0, introns_m[k, 0])
-                        to_pos = min(block_len, introns_m[k, 1])
-                        intron_coverage[from_pos:to_pos] += introns_m[k, 2]
-                tracks = np.r_[tracks, intron_coverage] 
             ## compute intron list
             ##############################################################################
             elif ttype == 'intron_list':
@@ -266,25 +241,6 @@ def add_reads_from_bam(blocks, filenames, types, filter=None, var_aware=False, p
                         intron_list.append(introns)
                 else:
                     intron_list.append(np.zeros((0, 3), dtype='uint32'))
-            ## add polya signal track
-            ##############################################################################
-            elif ttype == 'polya_signal_track':
-                ### get only end positions of reads
-                shp = polya_signals
-                end_idx = shp[0] - 1 - polya_signals[:, ::-1].argmax(axis = 1)
-                polya_signals = scipy.sparse.coo_matrix((np.ones((shp[1],)), (np.arange(shp[1]), end_idx)), shape = shp)
-                tracks = np.r_[tracks, polya_signals.sum(axis = 0)]
-            ## add end signal track
-            ##############################################################################
-            elif ttype == 'end_signal_track':
-                ### get only end positions of reads
-                shp = end_signals
-                end_idx = shp[0] - 1 - end_signals[:, ::-1].argmax(axis = 1)
-                end_signals = scipy.sparse.coo_matrix((np.ones((shp[1],)), (np.arange(shp[1]), end_idx)), shape = shp)
-                tracks = np.r_[tracks, end_signals.sum(axis = 0)]
-            else: 
-                print('ERROR: unknown type of data requested: %s' % ttype, file=sys.stderr)
-    
     if len(types) == 1 and types[0] == 'intron_list':
         return intron_list
     elif 'intron_list' in types:
@@ -402,35 +358,10 @@ def get_all_data(block, filenames, mapped=True, spliced=True, filter=None, clipp
         ### TODO: implement subsampling, if needed
         contig_name = block.chr
         strand = None if ignore_xs else block.strand
-        ### check for filter maps -> requires uncollapsed reads
-        if not filter is None and 'maps'in filter:
-            collapse = False
-        else:
-            collapse = True
         ### get reads from bam file
-        (coverage_tmp, introns_p_tmp, introns_m_tmp) = get_reads(fname, contig_name, block.start, block.stop, strand, filter, mapped, spliced, var_aware, collapse, primary_only, no_mm, mm_tag, cram_ref=cram_ref, unoriented_both=unoriented_both)
+        (coverage_tmp, introns_p_tmp, introns_m_tmp) = get_reads(fname, contig_name, block.start, block.stop, strand, filter, mapped, spliced, var_aware, True, primary_only, no_mm, mm_tag, cram_ref=cram_ref, unoriented_both=unoriented_both)
 
-        ### compute total coverages
-        if not filter is None and 'maps' in filter:
-            ### TODO re-implement these filters !!!
-            ### apply filters
-            if 'repeat_map' in filter['maps']:
-                curr_idx = filter['maps']['repeat_map'][block.chr_num][block.start:block.stop]
-                keep_idx = np.where(np.sum(coverage_tmp[:, ~curr_idx], axis = 1) > 0)[0]
-                coverage_tmp = coverage_tmp[keep_idx, :]
-            if 'indel_map' in filter['maps']:
-                curr_idx = filter['maps']['indel_map'][block.chr_num][block.start:block.stop]
-                #rm_idx = curr_idx(max(coverage_tmp, [], 2)' == 0)' == 1;
-                keep_idx = ~curr_idx[coverage_tmp.max(axis = 1) == 0]
-                coverage_tmp = coverage_tmp[keep_idx, :]
-            if 'gene_overlap_map' in filter['maps']:
-                curr_idx = filter['maps']['gene_overlap_map'][block.chr_num][block.start:block.stop]
-                #rm_idx = sum(coverage_tmp(:, curr_idx)) > 0;
-                keep_idx = coverage_tmp[:, curr_idx].sum(axis = 0) == 0
-                coverage_tmp = coverage_tmp[keep_idx, :]
-            coverage += coverage_tmp.sum(axis = 0)
-        else:
-            coverage += coverage_tmp
+        coverage += coverage_tmp
 
         if introns_p is None:
             introns_p = introns_p_tmp
@@ -442,28 +373,6 @@ def get_all_data(block, filenames, mapped=True, spliced=True, filter=None, clipp
             introns_m = np.r_[introns_m, introns_m_tmp]
 
     return (introns_p, introns_m, coverage)
-
-#function [introns, coverage, pair_cov] = get_all_data_uncollapsed(block, mapped, spliced, filenames, filter, var_aware) 
-def get_all_data_uncollapsed(block,filenames, mapped=True, spliced=True, filter=None, var_aware=False, primary_only=False, no_mm=False, mm_tag='NM', cram_ref=None):
-
-    block_len = block.stop - block.start
-    # get all data from bam file
-    coverage = np.zeros((1, block_len))
-
-    for j in range(lenfilenames):
-        fname = filenames[j]
-        if not ot.path.exists(fname):
-            print('add_reads_from_bam: did not find file %s' % fname, file=sys.stderr)
-            continue
-
-        ### TODO: implement subsampling, if needed
-        contig_name = block.chr
-        strand = block.strand
-        collapse = False
-        (coverage_tmp, _, _) = get_reads(fname, contig_name, block.start, block.stop, strand, filter, mapped, spliced, var_aware, collapse, primary_only, no_mm, mm_tag, cram_ref=cram_ref)
-        coverage = np.r_[coverage, coverage_tmp]
-
-    return (None, coverage)
 
 def get_intron_list(genes, bam_fnames, options):
 
@@ -500,9 +409,8 @@ def get_intron_list(genes, bam_fnames, options):
 
                 gg = np.array([copy.copy(genes[i])], dtype='object')
                 assert(gg[0].strand == s)
-                # TODO intron window is hard coded --> make configurable
-                gg[0].start = max(gg[0].start - 5000, 1)
-                gg[0].stop = gg[0].stop + 5000
+                gg[0].start = max(gg[0].start - options.intron_window, 1)
+                gg[0].stop = gg[0].stop + options.intron_window
                 assert(gg[0].chr == contig)
 
                 if options.sparse_bam:
@@ -610,13 +518,7 @@ def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=No
         OUT.create_dataset(name=(chr_name + '_introns_u'), data=introns_u, compression='gzip')
         OUT.close()
 
-    if not re.search(r'\.[bB][aA][mM]$', fname) is None:
-        infile = pysam.AlignmentFile(fname, 'rb')
-    elif not re.search(r'\.[cC][rR][aA][mM]$', fname) is None:
-        infile = pysam.AlignmentFile(fname, 'rc', reference_filename=options.ref_genome, ignore_truncation=True)
-    else:
-        sys.stderr.write('Error: Unknown input alignment format for: %s\n' % fname)
-        sys.exit(1)
+    infile = _open_alignment_file(fname, options.ref_genome)
 
     ### introns_p contains all introns not on the minus strand (XS + or no XS),
     ### introns_u the ones without XS tag only
@@ -629,6 +531,7 @@ def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=No
 
     chr_len = [int(x['LN']) for x in parse_header(infile.text)['SQ'] if x['SN'] == chr_name]
     if len(chr_len) == 0:
+        infile.close()
         print('No information found for contig %s' % (chr_name), file=sys.stdout)
         read_matrix = scipy.sparse.coo_matrix(np.zeros((0, 1)))
         introns_m = np.zeros((0, 3), dtype='uint32')
@@ -682,6 +585,7 @@ def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=No
                     if o[0] != 3:
                         read_matrix[0 + int(curr_read_stranded) + int(is_minus), p:(p + o[1])] += 1  
                     p += o[1]
+    infile.close()
 
     ### convert introns into scipy array
     if len(introns_p) >= 1:
