@@ -482,6 +482,10 @@ def adj_pval(pvals, options):
         sys.stderr.write('ERROR: The methods for multiple test correction can only accept \'Bonferroni\', \'Holm\', \'Hochberg\', \'Hommel\', \'BH\', \'BY\' or \'TSBH\' as its input.\n')
         sys.exit(1)
 
+    ### no event was tested (all p-values are nan)
+    if not np.any(idx):
+        return pvals_adj
+
     mtc = sms.stats.multicomp.multipletests(pvals[idx], alpha=0.1, method=method, returnsorted=False)
 
     pvals_adj[idx] = mtc[1]
