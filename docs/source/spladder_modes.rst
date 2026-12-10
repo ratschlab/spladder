@@ -599,6 +599,10 @@ defined for each type):
         
         spladder viz --track splicegraph gene1
 
+      Genes are given by their full ID as in the annotation (e.g., `MSTRG.12` or
+      `ENSG00000101412.13`). A trailing version number can be left out (`ENSG00000101412`), as long
+      as this identifies a single gene.
+
     - **transcript** shows the structure of all annotated transcripts for each of the given genes.
       If not ``TYPE_INFO`` is provided, the gene(s) from the ``--range`` argument are used. To plot
       the splicing graph for gene with ID `gene1`, one would use::
@@ -622,6 +626,9 @@ defined for each type):
         
         spladder viz --range gene gene1 --track event any
 
+      Event types without an event number (and ``any``) always need the gene(s) given with
+      ``--range gene``. If the gene has no confirmed events of that type, the track stays empty.
+
     - **coverage** shows the coverage information in the given range for all samples provided in
       ``TYPE_INFO``. To show coverage for samples `alignment1.bam` and `alignment2.bam`, one would
       use::
@@ -640,8 +647,16 @@ defined for each type):
                              wildtype:alignment1.bam,alignment2.bam \
                              mutant:alignment3.bam,alignment4.bam
 
+      The coverage is normalized with the size factors of the SplAdder run. Groups containing a file
+      that was not part of the run are shown without normalization. Of groups with more than 5 files,
+      5 randomly chosen files are shown. CRAM files need the reference genome given with
+      ``--reference``.
+
     - **segments** shows the coverage information in the given range as internally used by SplAdder
-      in the splicing graph, quantifying each exonic segment. The usage is analog to ``--coverage``. 
+      in the splicing graph, quantifying each exonic segment. The usage is analog to ``--coverage``,
+      but only samples of the SplAdder run can be shown. If no samples are given, all samples are
+      shown as one group. The segments of the genes given with ``--range gene`` are shown or, if only
+      events are given, the segments of the genes these events belong to.
 
 Order of multiple tracks
 ^^^^^^^^^^^^^^^^^^^^^^^^
@@ -693,6 +708,9 @@ defined for each type):
         spladder viz --range coordinate chr1 100000 101000
 
 .. note:: The ``--range`` parameter can be used multiple times to combine several ranges. Please note that all provided ranges will be combined into a joint range including all other ranges before plotting. Also note that plotting ranges on different chromosomes is currently not supported as well as plotting ranges exceeding a total length of 1 000 000 bases.
+
+If the graphs were built with a merge strategy other than the default ``merge_graphs``, the same
+strategy has to be given to ``viz``, e.g., ``-M merge_all``.
 
 Output names and formats
 ^^^^^^^^^^^^^^^^^^^^^^^^
@@ -749,10 +767,11 @@ instance the top 5 exon skip events, one would use::
 This will create 5 separate plots. The output name will have descriptive suffixes, to tell them
 apart.
 
-It can happen that the output for testing with SplAdder was written into a user-defined directory
-and not into the default SplAdder output directory. In this case, the directory can be specified
-using ``--testdir``. For instance, if the test results can be found in `mytestingdir`, the SplAdder
-call would need to be adapted as follows::
+It can happen that the output for testing with SplAdder was moved into a user-defined directory
+and is not in the default SplAdder output directory. In this case, the directory can be specified
+using ``--testdir``. This is either the directory containing the ``TESTCASE`` directory, or the
+directory containing the test results itself. For instance, if the test results can be found in
+`mytestingdir`, the SplAdder call would need to be adapted as follows::
 
     spladder viz ... --test default exon_skip 5 --testdir mytestingdir
 
