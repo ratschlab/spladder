@@ -500,7 +500,7 @@ def calculate_varPrior(disp_raw, disp_fitted, idx, varLogDispSamp):
     return max(varPrior, 0.1)
 
 
-def run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx, r_idx=None):
+def run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx):
 
     ### estimate dispersion
     (disp_raw, disp_raw_conv) = estimate_dispersion(cov, dmatrix1, sf, options, event_type)
@@ -513,10 +513,6 @@ def run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx, r_id
 
     ### do test
     pvals = test_count(cov, disp_adj, sf, dmatrix0, dmatrix1, options, test_idx)
-
-    ### revert from unique
-    if r_idx is not None:
-        pvals = pvals[r_idx]
 
     ### reshape and adjust p-values
     pvals = pvals.reshape((2, int(pvals.shape[0] / 2))).T
@@ -656,7 +652,7 @@ def spladder_test(options):
                 continue
 
         ### quantify events
-        (cov, psi, gene_idx, event_idx, event_ids, event_samples) = quantify.quantify_from_counted_events(options.fname_event_counts, idx1, idx2, event_type, options, gen_event_ids=False, high_mem=options.high_memory)
+        (cov, psi, gene_idx, event_idx, event_samples) = quantify.quantify_from_counted_events(options.fname_event_counts, idx1, idx2, event_type, options, high_mem=options.high_memory)
 
         ### load confident events (for coordinate use later)
         events = None
@@ -720,8 +716,6 @@ def spladder_test(options):
         event_idx = event_idx[k_idx]
         events = events[k_idx]
         gene_idx = gene_idx[k_idx]
-        if not event_ids is None:
-            event_ids = [x[k_idx] for x in event_ids]
         k_idx1 = k_idx1[k_idx]
         k_idx2 = k_idx2[k_idx]
         delta_psi = delta_psi[k_idx]
@@ -729,8 +723,6 @@ def spladder_test(options):
         cov[0] = np.around(np.hstack([cov[0], curr_gene_counts + 0.5]))
         cov[1] = np.around(np.hstack([cov[1], curr_gene_counts + 0.5]))
         cov = np.vstack(cov)
-        if not event_ids is None:
-            event_ids = np.hstack(event_ids)
         test_idx = np.r_[k_idx1, k_idx2]
 
         tidx = np.arange(idx1.shape[0])
@@ -770,13 +762,6 @@ def spladder_test(options):
             old = np.sum(k_idx1 | k_idx2)
             now = np.sum((k_idx1 | k_idx2) & k_idx3)
             print('Excluding %i fof %i events from testing due to current delta PSI threshold of %.2f. Testing %i events.' % (old - now, old, options.min_dpsi,now))
-
-        ### make event splice forms unique to prevent unnecessary tests
-        if not event_ids is None:
-            event_ids, u_idx, r_idx = np.unique(event_ids, return_index=True, return_inverse=True)
-            test_idx = test_idx[u_idx]
-            if options.verbose:
-                print('Consider %i unique event splice forms for testing' % u_idx.shape[0])
 
         ### run testing
         try:

@@ -258,7 +258,7 @@ def quantify_mutex_exons(event, gene, counts_segments, counts_edges):
     return cov
 
 
-def quantify_from_counted_events(event_fn, sample_idx1=None, sample_idx2=None, event_type=None, options=None, out_fn=None, gen_event_ids=False, high_mem=False):
+def quantify_from_counted_events(event_fn, sample_idx1=None, sample_idx2=None, event_type=None, options=None, out_fn=None, high_mem=False):
 
     ### read count_data from event HDF5
     if high_mem:
@@ -351,11 +351,6 @@ def quantify_from_counted_events(event_fn, sample_idx1=None, sample_idx2=None, e
     if samples[0].endswith('npz'):
         samples = np.array([re.sub(r'.[nN][pP][zZ]$', '', x) for x in samples])
 
-    ### get list of event IDs - we will use these to make event forms unique
-    event_ids = None
-    if gen_event_ids:
-        event_ids = get_event_ids(IN, event_type, conf_idx, options)
-
     ### get gene index
     gene_idx = IN['gene_idx'][:].astype('int')
     ### only keep confident events
@@ -367,35 +362,4 @@ def quantify_from_counted_events(event_fn, sample_idx1=None, sample_idx2=None, e
     cov[0] = np.floor(cov[0])
     cov[1] = np.floor(cov[1])
 
-    return (cov, psi, gene_idx, event_idx, event_ids, samples)
-
-
-def get_event_ids(IN, event_type, event_idx, options):
-
-    if options.verbose:
-        print('Constructing event IDs')
-    
-    gene_idx = IN['gene_idx'][:].astype('int')
-    gene_chr = IN['gene_chr'][:][gene_idx][event_idx]
-    event_pos = IN['event_pos'][:][event_idx, :].astype('str')
-    if event_type in ['exon_skip', 'mult_exon_skip']:
-        tmp1 = np.c_[gene_chr, event_pos[:, [0, 1, 3, 4]]]
-        tmp2 = np.c_[gene_chr, event_pos]
-    elif event_type == 'intron_retention':
-        tmp1 = np.c_[gene_chr, event_pos[:, [1, 2]]]
-        tmp2 = np.c_[gene_chr, event_pos]
-    elif event_type in ['alt_3prime', 'alt_5prime']:
-        tmp1 = np.c_[gene_chr, event_pos[:, [0, 1, 6, 7]]]
-        tmp2 = np.c_[gene_chr, event_pos[:, [2, 3, 4, 5]]]
-    elif event_type == 'mutex_exons':
-        tmp1 = np.c_[gene_chr, event_pos[:, [0, 1, 3]]]
-        tmp2 = np.c_[gene_chr, event_pos[:, [0, 2, 3]]]
-    else:
-        raise ValueError('Event type %s either not known or not implemented for testing yet' % event_type)
-
-    event_ids0 = np.array([':'.join(tmp1[i, :]) for i in range(tmp1.shape[0])], dtype='str')
-    event_ids1 = np.array([':'.join(tmp2[i, :]) for i in range(tmp2.shape[0])], dtype='str')
-    del tmp1, tmp2
-            
-    return [event_ids0, event_ids1]
-
+    return (cov, psi, gene_idx, event_idx, samples)
