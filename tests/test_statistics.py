@@ -111,6 +111,15 @@ def test_untested_events_get_no_pvalue():
     assert np.allclose(pvals_adj[1:], st.adj_pval(pvals[1:], _options()))
 
 
+def test_adj_pval_without_any_tested_event():
+    """if no event of a type was tested, the correction must not fail (and keep all nan)"""
+    for correction in ['BH', 'Bonferroni', 'Holm', 'Hochberg', 'Hommel', 'BY', 'TSBH']:
+        out = st.adj_pval(np.array([np.nan, np.nan]), types.SimpleNamespace(correction=correction))
+        assert np.all(np.isnan(out))
+    out = st.adj_pval(np.array([np.nan, 0.01, 0.04]), types.SimpleNamespace(correction='BH'))
+    assert np.isnan(out[0]) and np.allclose(out[1:], [0.02, 0.04])
+
+
 def _mult_exon_skip_gene():
     ### exon_pre, two inner exons, exon_aft
     gene = Gene(name='g', start=0, stop=700, chr='chr1', strand='+')
