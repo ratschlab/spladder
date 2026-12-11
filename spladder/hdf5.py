@@ -1,5 +1,19 @@
 import sys
+import uuid
+import h5py
 import numpy as np
+
+def set_file_id(h5fid):
+    """give the hdf5 file a unique ID, so files derived from it can tell whether it was replaced"""
+    h5fid.attrs['spladder_id'] = uuid.uuid4().hex
+
+def get_file_id(fname):
+    """return the unique ID of the hdf5 file, None for files of earlier versions"""
+    with h5py.File(fname, 'r') as IN:
+        file_id = IN.attrs.get('spladder_id')
+    if isinstance(file_id, bytes):
+        file_id = file_id.decode()
+    return file_id
 
 def appendToHDF5(file, data, name, faxis=0, daxis=0):
     """

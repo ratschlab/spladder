@@ -11,6 +11,7 @@ if __package__ is None:
 
 from ..utils import *
 from ..helpers import log_progress, init_worker
+from ..hdf5 import get_file_id
 from ..classes.segmentgraph import Segmentgraph
 
 def verify_mult_exon_skip(event, gene, counts_segments, counts_edges, options):
@@ -524,15 +525,27 @@ def verify_wrapper(ev, genes, gidx_min, gene_ids_edges, gene_ids_segs, edge_idx,
 
 
 def _load_count_index(fn_count, key, suffix):
-    """load index array key of the count file, from its quick-loading copy if that is up to date"""
+    """load index array key of the count file, from its quick-loading copy if that was made from
+    this count file: the copy records the ID of the count file; for count files of earlier
+    versions (without ID), the copy must not be older than the count file"""
     fn_quick = fn_count + '.' + suffix
-    if os.path.exists(fn_quick) and os.path.getmtime(fn_quick) >= os.path.getmtime(fn_count):
+    count_id = get_file_id(fn_count)
+    if os.path.exists(fn_quick):
         with open(fn_quick, 'rb') as fh:
-            return pickle.load(fh)
+            quick = pickle.load(fh)
+        if isinstance(quick, dict):
+            quick_id, data = quick.get('count_id'), quick.get('data')
+        else:
+            quick_id, data = None, quick
+        if count_id is not None:
+            if quick_id == count_id:
+                return data
+        elif quick_id is None and os.path.getmtime(fn_quick) >= os.path.getmtime(fn_count):
+            return data
     with h5py.File(fn_count, 'r') as IN:
         data = IN[key][:]
     with open(fn_quick, 'wb') as fh:
-        pickle.dump(data, fh, -1)
+        pickle.dump({'count_id': count_id, 'data': data}, fh, -1)
     return data
 
 def verify_all_events(ev, sample_idx=None, list_bam=None, event_type=None, options=None, out_fn=None):
