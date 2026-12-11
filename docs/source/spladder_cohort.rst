@@ -195,3 +195,7 @@ switch on the use of alignment summaries by::
 
     spladder build ... --sparse-bam ...
 
+The summaries are stored next to the alignment files. The filtered summaries
+(``<alignment>.conf_<C>.filt.hdf5``) record the read filter they were made with, which follows from
+the confidence level and ``--readlen``. They are created again if the read filter changes.
+
