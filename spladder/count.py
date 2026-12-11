@@ -3,13 +3,14 @@
 
 import pickle
 import math
+import multiprocessing as mp
 import h5py
 import numpy as np
 import re
 
 from .classes.segmentgraph import Segmentgraph
 from .classes.counts import Counts
-from .helpers import log_progress, decodeUTF8, codeUTF8, get_filename
+from .helpers import log_progress, decodeUTF8, codeUTF8, get_filename, init_worker
 from .reads import *
 from .hdf5 import appendToHDF5, set_file_id
 
@@ -115,6 +116,19 @@ def count_graph_coverage(genes, fn_bam=None, options=None, fn_out=None):
         return counts
 
 
+### genes of a counting worker process, loaded once per process
+_worker_genes = None
+
+def _init_count_worker(fname_genes):
+    global _worker_genes
+    init_worker()
+    (_worker_genes, _) = pickle.load(open(fname_genes, 'rb'))
+    for g in _worker_genes:
+        g.from_sparse()
+
+def _count_sample(fn_bam, options):
+    return count_graph_coverage(_worker_genes, fn_bam, options)
+
 def count_graph_coverage_wrapper(fname_in, fname_out, bam_fnames, options, sample_idx=None, qmode='all'):
 
     (genes, inserted) = pickle.load(open(fname_in, 'rb')) 
@@ -144,6 +158,18 @@ def count_graph_coverage_wrapper(fname_in, fname_out, bam_fnames, options, sampl
     elif options.merge == 'merge_graphs' and qmode == 'single':
         print('\nquantifying merged graph in single mode (first file only) on %s' % options.samples[0])
         counts_tmp = count_graph_coverage(genes, bam_fnames[0], options)
+    elif options.parallel > 1 and options.samples.shape[0] > 1:
+        ### count the samples in parallel; each worker loads the genes once
+        pool = mp.Pool(processes=min(options.parallel, options.samples.shape[0]), initializer=_init_count_worker, initargs=(fname_in,))
+        try:
+            results = [pool.apply_async(_count_sample, args=(bam_fnames[s_idx], options)) for s_idx in range(options.samples.shape[0])]
+            counts_tmp = np.vstack([np.atleast_2d(result.get()) for result in results])
+            pool.close()
+        except BaseException:
+            pool.terminate()
+            raise
+        finally:
+            pool.join()
     else:
         for s_idx in range(options.samples.shape[0]):
             print('\n%i/%i' % (s_idx + 1, options.samples.shape[0]))
