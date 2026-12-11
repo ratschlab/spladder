@@ -86,21 +86,36 @@ def spladder(options):
                 out_fname = '%s/spladder/genes_graph_conf%i.%s.pickle' % (options.outdir, options.confidence, options.samples[idx])
                 if not os.path.exists(out_fname):
                     spladder_core(options.bam_fnames[idx], out_fname, options)
+                else:
+                    warn_if_outdated(out_fname, [options.annotation])
         ### handle merged bams; in a chunked merge, merge_all only needs this
         ### graph at the last level, so parallel calls of earlier levels do not build it
         if options.merge == 'merge_bams' or (options.merge == 'merge_all' and (len(options.chunked_merge) == 0 or chunked_last)):
             out_fname = '%s/spladder/genes_graph_conf%i.merge_bams.pickle' % (options.outdir, options.confidence)
             if not os.path.exists(out_fname):
                 spladder_core(options.bam_fnames, out_fname, options)
+            else:
+                warn_if_outdated(out_fname, [options.annotation])
         ### handle merged graphs
         if options.merge in ['merge_graphs', 'merge_all']:
             run_merge(options.samples, options)
+
+    elif len(options.chunked_merge) == 0:
+        if options.merge in ['merge_graphs', 'merge_all']:
+            fn_inputs = [options.annotation] + ['%s/spladder/genes_graph_conf%i.%s.pickle' % (options.outdir, options.confidence, x) for x in options.samples]
+            if options.merge == 'merge_all':
+                fn_inputs.append('%s/spladder/genes_graph_conf%i.merge_bams.pickle' % (options.outdir, options.confidence))
+        else:
+            fn_inputs = [options.annotation]
+        warn_if_outdated(fn_out_merge, fn_inputs)
 
     ### intermediate levels of a chunked merge only produce their chunk graph
     if chunked_intermediate:
         return
 
     ### generate validated version of splice graph
+    if options.merge == 'merge_graphs' and options.validate_sg and os.path.exists(fn_out_merge_val):
+        warn_if_outdated(fn_out_merge_val, [fn_out_merge])
     if options.merge == 'merge_graphs' and options.validate_sg and not os.path.exists(fn_out_merge_val):
         (genes, inserted) = pickle.load(open(fn_out_merge, 'rb'))
         genes = filter_by_edgecount(genes, options)
@@ -145,9 +160,13 @@ def spladder(options):
                     collect_single_quantification_results(fn_out_count, idxs, options)
                 else:
                     count_graph_coverage_wrapper(fn_in_count, fn_out_count, options.bam_fnames, options)
-                
+            elif not (options.merge == 'merge_graphs' and options.qmode == 'collect'):
+                warn_if_outdated(fn_out_count, [fn_in_count])
+
             ### collect gene expression counts from graph
-            if not os.path.exists(fn_out_gene_count):
+            if os.path.exists(fn_out_gene_count):
+                warn_if_outdated(fn_out_gene_count, [fn_out_count])
+            else:
                 if options.merge == 'single':
                     compute_gene_expression(options, fn_in_count, fn_out_count, fn_out_gene_count, sample_idx=[0])
                 else:

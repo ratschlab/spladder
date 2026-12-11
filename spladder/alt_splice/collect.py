@@ -8,6 +8,7 @@ if __package__ is None:
 
 from .events import *
 from .detect import *
+from ..helpers import warn_if_outdated
 
 from ..init import append_chrms
 from ..classes.event import Event
@@ -82,6 +83,9 @@ def collect_events(options):
         print('\nconfidence %i / sample %i' % (options.confidence, i))
 
         if os.path.exists(genes_fnames):
+            for fn in [fn_out_ir, fn_out_es, fn_out_mes, fn_out_a5, fn_out_a3, fn_out_mex]:
+                if os.path.exists(fn):
+                    warn_if_outdated(fn, [genes_fnames])
             print('Loading gene structure from %s ...' % genes_fnames)
             (genes, inserted) = pickle.load(open(genes_fnames, 'rb'))
             print('... done.')
