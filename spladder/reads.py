@@ -227,7 +227,7 @@ def add_reads_from_bam(blocks, filenames, types, filter=None, var_aware=False, p
                     introns_m = introns_m[k_idx, :]
 
                     if unstranded:
-                        introns = sort_rows(np.r_[introns_p, introns_m])
+                        introns = _sum_introns(introns_p, introns_m)
                     else:
                         if blocks[0].strand == '-':
                             introns = introns_m
@@ -266,8 +266,11 @@ def _sum_introns(introns_a, introns_b):
 
 _WARNED_OLD_SPARSE = set()
 
-def add_reads_from_sparse_bam(gg, fname, contig, conf, types=None, filter=None, cache=None, unstranded=False, use_unoriented=False, like_bam=False):
-    """use_unoriented: in stranded mode, also use spliced alignments without XS tag
+def add_reads_from_sparse_bam(gg, fname, contig, conf, types=None, filter=None, cache=None, unstranded=False, use_unoriented=False, like_bam=False, apply_mincount=True):
+    """apply_mincount: drop introns with fewer reads than filter['mincount'] (switch off to
+    combine several files first and filter the sums)
+
+    use_unoriented: in stranded mode, also use spliced alignments without XS tag
     for minus strand genes (they are always part of the plus strand intron list)
 
     like_bam: use the same alignments as add_reads_from_bam for a gene, i.e., skip
@@ -321,7 +324,7 @@ def add_reads_from_sparse_bam(gg, fname, contig, conf, types=None, filter=None, 
 
     if 'intron_list' in types:
         if unstranded:
-            intron_list = sort_rows(np.r_[get_intron_range(cache['introns_p'], gg.start, gg.stop), get_intron_range(cache['introns_m'], gg.start, gg.stop)])
+            intron_list = _sum_introns(get_intron_range(cache['introns_p'], gg.start, gg.stop), get_intron_range(cache['introns_m'], gg.start, gg.stop))
         else:
             if gg.strand == '-':
                 intron_list = get_intron_range(cache['introns_m'], gg.start, gg.stop)
@@ -332,7 +335,7 @@ def add_reads_from_sparse_bam(gg, fname, contig, conf, types=None, filter=None, 
                     intron_list = _sum_introns(intron_list, get_intron_range(cache['introns_u'], gg.start, gg.stop))
             else:
                 intron_list = get_intron_range(cache['introns_p'], gg.start, gg.stop)
-        if not filter is None and intron_list.shape[0] > 0:
+        if not filter is None and apply_mincount and intron_list.shape[0] > 0:
             k_idx = np.where(intron_list[:, 2] >= filter['mincount'])[0]
             intron_list = intron_list[k_idx, :]
         ret.append(intron_list)
@@ -366,14 +369,15 @@ def get_all_data(block, filenames, mapped=True, spliced=True, filter=None, clipp
 
         coverage += coverage_tmp
 
+        ### identical introns of several files are combined into one row
         if introns_p is None:
             introns_p = introns_p_tmp
         else:
-            introns_p = np.r_[introns_p, introns_p_tmp]
+            introns_p = _sum_introns(introns_p, introns_p_tmp)
         if introns_m is None:
             introns_m = introns_m_tmp
         else:
-            introns_m = np.r_[introns_m, introns_m_tmp]
+            introns_m = _sum_introns(introns_m, introns_m_tmp)
 
     return (introns_p, introns_m, coverage)
 
@@ -420,26 +424,14 @@ def get_intron_list(genes, bam_fnames, options):
                     if isinstance(bam_fnames, str):
                         [intron_list_tmp] = add_reads_from_sparse_bam(gg[0], bam_fnames, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache.setdefault(bam_fnames, dict()), unstranded=options.introns_unstranded, use_unoriented=options.use_unoriented_introns)
                     else:
-                        intron_list_tmp = None
-                        ### use one cache per alignment file (holding the current contig)
+                        intron_list_tmp = np.zeros((0, 3), dtype='uint32')
+                        ### use one cache per alignment file (holding the current contig);
+                        ### the min count applies to the sum over all files
                         for fname in bam_fnames:
-                            [tmp_] = add_reads_from_sparse_bam(gg[0], fname, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache.setdefault(fname, dict()), unstranded=options.introns_unstranded, use_unoriented=options.use_unoriented_introns)
-                            if intron_list_tmp is None:
-                                intron_list_tmp = tmp_
-                            else:
-                                intron_list_tmp = np.r_[intron_list_tmp, tmp_]
-
-                        ### some merging in case of multiple bam files
-                        if len(bam_fnames) > 1:
-                            intron_list_tmp = sort_rows(intron_list_tmp)
-                            rm_idx = []
-                            for k in range(1, intron_list_tmp.shape[0]):
-                                if np.all(intron_list_tmp[k, :2] == intron_list_tmp[k-1, :2]):
-                                    intron_list_tmp[k, 2] += intron_list_tmp[k-1, 2]
-                                    rm_idx.append(k-1)
-                            if len(rm_idx) > 0:
-                                k_idx = np.setdiff1d(np.arange(intron_list_tmp.shape[0]), rm_idx)
-                                intron_list_tmp = intron_list_tmp[k_idx, :]
+                            [tmp_] = add_reads_from_sparse_bam(gg[0], fname, contig, options.confidence, types=['intron_list'], filter=options.read_filter, cache=bam_cache.setdefault(fname, dict()), unstranded=options.introns_unstranded, use_unoriented=options.use_unoriented_introns, apply_mincount=False)
+                            intron_list_tmp = _sum_introns(intron_list_tmp, tmp_)
+                        if options.read_filter is not None and intron_list_tmp.shape[0] > 0:
+                            intron_list_tmp = intron_list_tmp[intron_list_tmp[:, 2] >= options.read_filter['mincount'], :]
                 else:
                     [intron_list_tmp] = add_reads_from_bam(gg, bam_fnames, ['intron_list'], options.read_filter, options.var_aware, options.primary_only, options.ignore_mismatches, unstranded=options.introns_unstranded, mm_tag=options.mm_tag, cram_ref=options.ref_genome, unoriented_both=(options.use_unoriented_introns and not options.introns_unstranded), ignore_xs=options.introns_unstranded)
                 num_introns_filtered += intron_list_tmp.shape[0]

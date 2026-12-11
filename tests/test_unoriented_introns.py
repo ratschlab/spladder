@@ -105,3 +105,49 @@ def test_sparse_file_without_unoriented_introns_is_rejected(tmpdir, capsys):
     with pytest.raises(SystemExit):
         get_intron_list(_genes(), [bam], options)
     assert 'sample.conf_3.filt.hdf5' in capsys.readouterr().err
+
+
+def _rows(introns):
+    """intron coordinates -> list of counts, one entry per row"""
+    res = dict()
+    for x in introns:
+        res.setdefault((int(x[0]), int(x[1])), []).append(int(x[2]))
+    return res
+
+
+def _intron_rows(tmpdir, bams_reads, sparse, extra=()):
+    bams = []
+    for i, reads in enumerate(bams_reads):
+        bam = os.path.join(str(tmpdir), 'sample%i.bam' % i)
+        _write_bam(bam, reads, contig_len=30000)
+        bams.append(bam)
+    options = _options(tmpdir, bams, extra=list(extra))
+    if sparse:
+        prep_sparse_bam_filtered(options)
+    options.sparse_bam = sparse
+    introns = get_intron_list(_genes(), bams, options)
+    return _rows(introns[0, 1]), _rows(introns[1, 0])
+
+
+@pytest.mark.parametrize('sparse', [False, True])
+def test_min_count_applies_to_reads_of_all_alignment_files(tmpdir, sparse):
+    ### merge_bams: one read per file, together they reach the min count of 2 (confidence 3)
+    reads = [_read(INTRON_B, {'XS': '+'})]
+    _, plus_gene = _intron_rows(tmpdir, [reads, reads], sparse)
+    assert plus_gene == {INTRON_B: [2]}
+
+
+@pytest.mark.parametrize('sparse', [False, True])
+def test_one_row_per_intron_for_several_alignment_files(tmpdir, sparse):
+    reads = [_read(INTRON_B, {'XS': '+'})] * 3
+    _, plus_gene = _intron_rows(tmpdir, [reads, reads], sparse)
+    assert plus_gene == {INTRON_B: [6]}
+
+
+@pytest.mark.parametrize('sparse', [False, True])
+@pytest.mark.parametrize('tags', [({'XS': '+'}, {'XS': '-'}), ({}, {'XS': '-'}), ({}, {'XS': '+'})])
+def test_introns_unstranded_min_count_applies_to_reads_of_any_orientation(tmpdir, sparse, tags):
+    ### one read each of two orientations reach the min count of 2 together
+    reads = [_read(INTRON_A, tags[0]), _read(INTRON_A, tags[1])]
+    minus_gene, _ = _intron_rows(tmpdir, [reads], sparse, extra=['--introns-unstranded'])
+    assert minus_gene == {INTRON_A: [2]}
