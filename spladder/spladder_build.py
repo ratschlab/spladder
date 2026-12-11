@@ -15,6 +15,7 @@ import os
 import numpy as np
 import pickle
 import h5py
+import multiprocessing as mp
 
 from . import settings
 from .core.spladdercore import spladder_core
@@ -82,12 +83,29 @@ def spladder(options):
 
         ### handle single graphs
         if options.merge in ['single', 'merge_graphs', 'merge_all']:
+            todo = []
             for idx in range(len(options.samples)):
                 out_fname = '%s/spladder/genes_graph_conf%i.%s.pickle' % (options.outdir, options.confidence, options.samples[idx])
                 if not os.path.exists(out_fname):
-                    spladder_core(options.bam_fnames[idx], out_fname, options)
+                    todo.append((options.bam_fnames[idx], out_fname))
                 else:
                     warn_if_outdated(out_fname, [options.annotation])
+            ### the graphs of the samples are independent: build them in parallel, if asked for
+            if options.parallel > 1 and len(todo) > 1:
+                pool = mp.Pool(processes=min(options.parallel, len(todo)), initializer=init_worker)
+                try:
+                    results = [pool.apply_async(spladder_core, args=(bam_fname, out_fname, options)) for bam_fname, out_fname in todo]
+                    for result in results:
+                        result.get()
+                    pool.close()
+                except BaseException:
+                    pool.terminate()
+                    raise
+                finally:
+                    pool.join()
+            else:
+                for bam_fname, out_fname in todo:
+                    spladder_core(bam_fname, out_fname, options)
         ### handle merged bams; in a chunked merge, merge_all only needs this
         ### graph at the last level, so parallel calls of earlier levels do not build it
         if options.merge == 'merge_bams' or (options.merge == 'merge_all' and (len(options.chunked_merge) == 0 or chunked_last)):
