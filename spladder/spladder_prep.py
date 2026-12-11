@@ -1,5 +1,6 @@
 import sys
 import os
+import hashlib
 import numpy as np
 import pickle
 import h5py
@@ -17,22 +18,30 @@ def _annotation_settings(options):
             'filter_overlap_transcripts': bool(getattr(options, 'filter_overlap_transcripts', False)),
             'introns_unstranded': bool(getattr(options, 'introns_unstranded', False))}
 
+def _annotation_fingerprint(fname):
+    """size and sha1 of the annotation file"""
+    sha1 = hashlib.sha1()
+    with open(fname, 'rb') as fh:
+        for block in iter(lambda: fh.read(1 << 20), b''):
+            sha1.update(block)
+    return {'size': os.path.getsize(fname), 'sha1': sha1.hexdigest()}
+
 def _annotation_pickle_outdated(options):
-    """check whether the stored annotation can be used: it must be newer than the annotation and
-    built with the same settings (stored next to it)"""
+    """check whether the stored annotation can be used: it must be made from the same annotation
+    content with the same settings (both recorded in the .settings file next to it)"""
     fn_pickle = options.annotation + '.pickle'
     if not os.path.exists(fn_pickle):
         return False
-    if os.path.getmtime(options.annotation) > os.path.getmtime(fn_pickle):
-        print('Annotation %s changed since %s was created. Renewing it.' % (options.annotation, fn_pickle), file=sys.stderr)
-        return True
     if not os.path.exists(fn_pickle + '.settings'):
         print('NOTE: %s does not record its annotation filter settings (created by an earlier SplAdder version). It is reused as it is. '
               'If --filter-overlap-* or --introns-unstranded changed since, delete it.' % fn_pickle, file=sys.stderr)
         return False
     with open(fn_pickle + '.settings', 'rb') as fh:
         settings_stored = pickle.load(fh)
-    if settings_stored != _annotation_settings(options):
+    if settings_stored.get('annotation') != _annotation_fingerprint(options.annotation):
+        print('Annotation %s changed since %s was created. Renewing it.' % (options.annotation, fn_pickle), file=sys.stderr)
+        return True
+    if settings_stored.get('filters') != _annotation_settings(options):
         print('%s was created with other annotation filter settings. Renewing it.' % fn_pickle, file=sys.stderr)
         return True
     return False
@@ -54,7 +63,7 @@ def prep_annotation(options):
                 print('ERROR: Unknown annotation format. File needs to end in gtf or gff/gff3\nCurrent file: %s' % (options.annotation), file=sys.stderr)
                 sys.exit(1)
             with open(options.annotation + '.pickle.settings', 'wb') as fh:
-                pickle.dump(_annotation_settings(options), fh, -1)
+                pickle.dump({'annotation': _annotation_fingerprint(options.annotation), 'filters': _annotation_settings(options)}, fh, -1)
         options.annotation += '.pickle'
 
     ### add anotation contigs into lookup table
