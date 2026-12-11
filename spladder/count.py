@@ -11,7 +11,7 @@ from .classes.segmentgraph import Segmentgraph
 from .classes.counts import Counts
 from .helpers import log_progress, decodeUTF8, codeUTF8, get_filename
 from .reads import *
-from .hdf5 import appendToHDF5
+from .hdf5 import appendToHDF5, set_file_id
 
 ### intermediate fix to load pickle files stored under previous version
 from .classes import gene as cgene
@@ -175,6 +175,7 @@ def count_graph_coverage_wrapper(fname_in, fname_out, bam_fnames, options, sampl
     counts['edge_idx'] = counts['edges'][:, 0]
     counts['edges'] = counts['edges'][:, 1:]
     h5fid = h5py.File(fname_out, 'w')
+    set_file_id(h5fid)
     if options.merge == 'single':
         samples = options.samples[[sample_idx]]
     else:
@@ -197,6 +198,7 @@ def collect_single_quantification_results(fname_out, sample_idxs, options):
 
         ### write data to hdf5 continuously
         h5fid = h5py.File(fname_out, 'w')
+        set_file_id(h5fid)
         for i, idx in enumerate(sample_idxs):
 
             fname = get_filename('fn_collect_in', options, options.samples[idx])

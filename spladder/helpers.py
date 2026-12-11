@@ -1,3 +1,5 @@
+import os
+import sys
 import numpy as np
 import signal
 import warnings
@@ -7,6 +9,19 @@ if __package__ is None:
     __package__ = 'modules'
 
 from .reads import *
+
+def newer_inputs(fn_out, fn_inputs):
+    """return the files of fn_inputs that were changed after fn_out was written"""
+    mtime = os.path.getmtime(fn_out)
+    return [x for x in fn_inputs if os.path.exists(x) and os.path.getmtime(x) > mtime]
+
+def warn_if_outdated(fn_out, fn_inputs):
+    """warn that the existing fn_out, which is reused, is older than (some of) the files it was computed from"""
+    newer = newer_inputs(fn_out, fn_inputs)
+    if len(newer) > 0:
+        others = ' (and %i more)' % (len(newer) - 1) if len(newer) > 1 else ''
+        print('WARNING: %s is older than %s%s, which it was computed from. It is reused as it is. '
+              'To recompute it, delete it and the files computed from it.' % (fn_out, newer[0], others), file=sys.stderr)
 
 def make_introns_feasible(introns, genes, bam_fnames, options):
 

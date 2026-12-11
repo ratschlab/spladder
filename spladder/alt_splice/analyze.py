@@ -10,7 +10,7 @@ if __name__ == "__main__":
 ### local imports
 from .verify import *
 from .write import *
-from ..helpers import compute_psi, codeUTF8
+from ..helpers import compute_psi, codeUTF8, warn_if_outdated
 
 def _prepare_count_hdf5(options, OUT, event_features, sample_idx=None):
     
@@ -63,6 +63,13 @@ def analyze_events(event_type, bam_fnames, options, sample_idx=None):
     fn_out_conf_gff3 = fn_out_conf.replace('.pickle', '.gff3')
     fn_out_conf_tcga = fn_out_conf.replace('.pickle', '.tcga.txt' + gz_suffix)
     fn_out_conf_icgc = fn_out_conf.replace('.pickle', '.icgc.txt' + gz_suffix)
+
+    if os.path.exists(fn_out_count):
+        warn_if_outdated(fn_out_count, [fn_out])
+    for fn in [fn_out_conf, fn_out_txt, fn_out_struc, fn_out_bed, fn_out_gff3, fn_out_conf_txt, fn_out_conf_struc,
+               fn_out_conf_bed, fn_out_conf_gff3, fn_out_conf_tcga, fn_out_conf_icgc]:
+        if os.path.exists(fn) and os.path.exists(fn_out_count):
+            warn_if_outdated(fn, [fn_out_count])
 
     ### check if there is anything to do
     if os.path.exists(fn_out_txt) and os.path.exists(fn_out_conf_txt) and os.path.exists(fn_out_conf_tcga) and os.path.exists(fn_out_conf_icgc) and os.path.exists(fn_out_conf_gff3):
