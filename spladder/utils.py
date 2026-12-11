@@ -60,9 +60,9 @@ def unique_rows(array, index = None):
             return array
 
     (array_s, s_idx) = sort_rows(array, True)
-    tmp = [False]
-    tmp.extend([np.all(array_s[i-1, :] == array_s[i, :]) for i in range(1, array.shape[0])])
-    k_idx = np.where(~np.array(tmp, dtype='bool'))[0]
+    ### keep the first row of each run of identical rows
+    is_dup = np.r_[False, np.all(array_s[1:, :] == array_s[:-1, :], axis=1)]
+    k_idx = np.where(~is_dup)[0]
 
     if index == True:
         return (array[s_idx[k_idx], :], s_idx[k_idx])
@@ -126,7 +126,7 @@ def replace_sub_matrix(mat_in, idx, mat_put):
     
     assert((idx.shape[0] * idx.shape[0]) == mat_put.ravel().shape[0])
 
-    np.put(mat_in, np.ravel_multi_index([[x for x in idx for _ in idx], [x for _ in idx for x in idx]], (mat_in.shape[0], mat_in.shape[1])), mat_put.ravel())
+    mat_in[np.ix_(idx, idx)] = mat_put.reshape(idx.shape[0], idx.shape[0])
 
     return mat_in
 

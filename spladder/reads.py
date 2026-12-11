@@ -9,6 +9,9 @@ import uuid
 
 from collections import defaultdict
 
+### window size (bp) in which summarize_chr collects the coverage of a contig
+SUMMARY_WINDOW = 10000000
+
 if __package__ is None:
     __package__ = 'modules'
 
@@ -504,6 +507,15 @@ def filter_read(read, filter, spliced, mapped, strand, primary_only, var_aware, 
     return False
 
 
+def _concat_rowwise(per_row):
+    """Concatenate per-row lists of per-window arrays in row-major order.
+
+    This is the entry order of coo_matrix(dense), so the stored sparse
+    BAM files stay the same as with a dense whole-contig matrix."""
+    parts = [a for row in per_row for a in row]
+    return np.concatenate(parts) if parts else np.zeros(0, dtype='int')
+
+
 def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=None, mapped=True, spliced=True, unstranded=True):
 
     def _store_hdf5(fname, read_matrix, introns_m, introns_p, introns_u):
@@ -545,46 +557,59 @@ def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=No
             return (chr_name, read_matrix, introns_m, introns_p, introns_u)
     chr_len = chr_len[0]
 
-    ### read matrix has three rows: 0 - no strand info, 1 - plus strand info, 2 - minus strand info
-    read_matrix = np.zeros((3, chr_len), dtype='uint32') 
+    ### the coverage is collected in windows of the contig, so only a window has to be held as dense
+    ### array; read matrix has three rows: 0 - no strand info, 1 - plus strand info, 2 - minus strand info
+    n_rows = 1 if unstranded else 3
+    cov_rows, cov_cols, cov_data = [[] for _ in range(n_rows)], [[] for _ in range(n_rows)], [[] for _ in range(n_rows)]
 
     if infile.gettid(chr_name) > -1:
-        ### pysam query is zero based in position (results are as well), all intervals are pythonic half open
-        for read in infile.fetch(chr_name, until_eof=True):
+        for win_start in range(0, chr_len, SUMMARY_WINDOW):
+            win_end = min(win_start + SUMMARY_WINDOW, chr_len)
+            win_matrix = np.zeros((3, win_end - win_start), dtype='uint32')
+            ### pysam query is zero based in position (results are as well), all intervals are pythonic half open;
+            ### the query returns all reads overlapping the window, also the ones starting in earlier windows
+            for read in infile.fetch(chr_name, win_start, win_end):
 
-            ### check if we skip this reads
-            if filter_read(read, filter, spliced, mapped, strand, options.primary_only, options.var_aware, no_mm=options.ignore_mismatches, mm_tag=options.mm_tag):
-                continue
-            
-            tags = dict(read.tags)
-            curr_read_stranded = ('XS' in tags)
-            is_minus = False
-            if curr_read_stranded:
-                is_minus = (tags['XS'] == '-')
-                    
-            ### get introns and covergae
-            p = read.pos 
-            for o in read.cigar:
-                if o[0] == 3:
-                    if is_minus:
-                        try:
-                            introns_m[(p, p + o[1])] += 1
-                        except KeyError:
-                            introns_m[(p, p + o[1])] = 1
-                    else:
-                        try:
-                            introns_p[(p, p + o[1])] += 1
-                        except KeyError:
-                            introns_p[(p, p + o[1])] = 1
-                        if not curr_read_stranded:
-                            try:
-                                introns_u[(p, p + o[1])] += 1
-                            except KeyError:
-                                introns_u[(p, p + o[1])] = 1
-                if o[0] in [0, 2, 3, 7, 8]:
-                    if o[0] != 3:
-                        read_matrix[0 + int(curr_read_stranded) + int(is_minus), p:(p + o[1])] += 1  
-                    p += o[1]
+                ### check if we skip this reads
+                if filter_read(read, filter, spliced, mapped, strand, options.primary_only, options.var_aware, no_mm=options.ignore_mismatches, mm_tag=options.mm_tag):
+                    continue
+
+                ### introns are counted in the window the read starts in
+                count_introns = (read.pos >= win_start)
+
+                tags = dict(read.tags)
+                curr_read_stranded = ('XS' in tags)
+                is_minus = False
+                if curr_read_stranded:
+                    is_minus = (tags['XS'] == '-')
+                row = 0 + int(curr_read_stranded) + int(is_minus)
+
+                ### get introns and covergae
+                p = read.pos
+                for o in read.cigar:
+                    if o[0] == 3 and count_introns:
+                        if is_minus:
+                            introns_m[(p, p + o[1])] = introns_m.get((p, p + o[1]), 0) + 1
+                        else:
+                            introns_p[(p, p + o[1])] = introns_p.get((p, p + o[1]), 0) + 1
+                            if not curr_read_stranded:
+                                introns_u[(p, p + o[1])] = introns_u.get((p, p + o[1]), 0) + 1
+                    if o[0] in [0, 2, 3, 7, 8]:
+                        if o[0] != 3:
+                            _start = max(p, win_start)
+                            _stop = min(p + o[1], win_end)
+                            if _start < _stop:
+                                win_matrix[row, (_start - win_start):(_stop - win_start)] += 1
+                        p += o[1]
+
+            ### keep the non-zero coverage of the window
+            if unstranded:
+                win_matrix = np.sum(win_matrix, axis=0)[np.newaxis, :]
+            for r in range(n_rows):
+                nz = np.where(win_matrix[r, :] > 0)[0]
+                cov_rows[r].append(np.full(nz.shape[0], r))
+                cov_cols[r].append(nz + win_start)
+                cov_data[r].append(win_matrix[r, nz])
     infile.close()
 
     ### convert introns into scipy array
@@ -605,10 +630,7 @@ def summarize_chr(fname, chr_name, options, usetmp=False, filter=None, strand=No
         introns_u = np.zeros(shape=(0, 3), dtype='uint32')
 
     ### make read matrix sparse
-    if unstranded:
-        read_matrix = scipy.sparse.coo_matrix(np.sum(read_matrix, axis=0)[np.newaxis, :], dtype='uint32')
-    else:
-        read_matrix = scipy.sparse.coo_matrix(read_matrix, dtype='uint32')
+    read_matrix = scipy.sparse.coo_matrix((_concat_rowwise(cov_data).astype('uint32'), (_concat_rowwise(cov_rows), _concat_rowwise(cov_cols))), shape=(n_rows, chr_len), dtype='uint32')
 
     if usetmp:
         tmp_fname = os.path.join(options.tmpdir, chr_name + str(uuid.uuid4()) + '.hdf5') 

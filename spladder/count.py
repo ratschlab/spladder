@@ -245,6 +245,7 @@ def compute_gene_expression(options, fname_genes, fname_count_in, fn_out=None, s
 
     seg_lens = IN['seg_len'][:]
     gene_ids_segs = IN['gene_ids_segs'][:].astype('int')
+    count_gene_names = decodeUTF8(IN['gene_names'][:])
 
     ### no longer assume that the gene_ids_segs are sorted by gene ID
     s_idx = np.argsort(gene_ids_segs[:, 0], kind='mergesort')
@@ -273,7 +274,7 @@ def compute_gene_expression(options, fname_genes, fname_count_in, fn_out=None, s
         if len(gene_idx.shape) > 0:
             gene_idx = gene_idx[0]
 
-        assert(decodeUTF8(IN['gene_names'][:][gene_idx]) == genes[gidx].name)
+        assert(count_gene_names[gene_idx] == genes[gidx].name)
         assert(genes[gidx].name == gene_ids[gidx])
 
         if seg_idx.shape[0] > 1:
