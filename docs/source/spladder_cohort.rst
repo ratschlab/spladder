@@ -34,6 +34,12 @@ parallelization benefit. For this to happen, you would need to submit the indivi
 compute cluster or similar. (If you have a machine with many cores available, you could also
 trivially parallelize by running several tasks in the background simultaneously.)
 
+On a single machine with several cores, a single ``spladder build`` call can use them as well: with
+``--parallel N``, the single graphs of the samples are built and the samples are counted in ``N``
+worker processes (as are event detection and verification). Each worker holds its own copy of the
+annotation or graph, so the memory use grows with ``N``. The merge itself is not parallelized; for
+large cohorts, use the chunked merge described below.
+
 1. Single graphs
 ^^^^^^^^^^^^^^^^
 In this first step, we will generate a splicing graph for each input sample. 
