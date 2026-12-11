@@ -1,6 +1,7 @@
 import gzip
 import h5py
 import os
+import shutil
 import numpy as np
 import glob
 
@@ -190,38 +191,35 @@ def test_end_to_end_single(test_id, case, tmpdir):
     data_dir = os.path.join(os.path.dirname(__file__), 'testcase_{}'.format(test_id), 'data')
     result_dir = os.path.join(os.path.dirname(__file__), 'testcase_{}'.format(test_id), 'results_single_{}'.format(case))
 
-    out_dir = str(tmpdir)
+    ### the --sparse-bam run gets its own output directory (otherwise it would reuse the
+    ### results of the first run) and its own copy of the alignment file, so that the
+    ### sparse files are created by the current version next to it
+    for sparse in [False, True]:
+        out_dir = os.path.join(str(tmpdir), 'sparse' if sparse else 'bam')
+        bam = os.path.join(data_dir, 'align', '{}_1.bam'.format(case))
+        if sparse:
+            os.makedirs(os.path.join(str(tmpdir), 'align'))
+            for suffix in ['', '.bai']:
+                shutil.copy(bam + suffix, os.path.join(str(tmpdir), 'align', os.path.basename(bam) + suffix))
+            bam = os.path.join(str(tmpdir), 'align', os.path.basename(bam))
 
-    my_args = ['spladder',
-               'build',
-               '-a', os.path.join(data_dir, 'annotation_{}.gtf'.format(case)),
-               '-o', out_dir,
-               '-b', os.path.join(data_dir, 'align', '{}_1.bam'.format(case)),
-               '--merge-strat', 'single',
-               '--extract-ase',
-               '-n', '15',
-               '--output-conf-icgc',
-               '-v']
+        my_args = ['spladder',
+                   'build',
+                   '-a', os.path.join(data_dir, 'annotation_{}.gtf'.format(case)),
+                   '-o', out_dir,
+                   '-b', bam,
+                   '--merge-strat', 'single',
+                   '--extract-ase',
+                   '-n', '15',
+                   '--output-conf-icgc',
+                   '-v']
+        if sparse:
+            my_args.append('--sparse-bam')
 
-    spladder.main(my_args)
+        spladder.main(my_args)
 
-    my_args = ['spladder',
-               'build',
-               '-a', os.path.join(data_dir, 'annotation_{}.gtf'.format(case)),
-               '-o', out_dir,
-               '-b', os.path.join(data_dir, 'align', '{}_1.bam'.format(case)),
-               '--merge-strat', 'single',
-               '--extract-ase',
-               '-n', '15',
-               '--output-conf-icgc',
-               '--sparse-bam',
-               '-v']
-
-    spladder.main(my_args)
-
-
-    ### check that files are identical
-    _check_files_spladder(result_dir, out_dir, prefix='{}_1'.format(case))
+        ### check that files are identical
+        _check_files_spladder(result_dir, out_dir, prefix='{}_1'.format(case))
 
 @pytest.mark.parametrize("test_id", [
     'events'
