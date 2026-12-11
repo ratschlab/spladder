@@ -29,7 +29,7 @@ def parse_options(argv):
     required.add_argument('-a', '--annotation', dest='annotation', metavar='FILE', help='file name for annotation in GTF/GFF3 or format', default='-', required=True)
 
     general = parser_build.add_argument_group('GENERAL')
-    general.add_argument('--parallel', dest='parallel', metavar='<INT>', type=int, help='use INT processors [1]', default=1)
+    general.add_argument('--parallel', dest='parallel', metavar='<INT>', type=int, help='use INT processes for building the graphs of the samples, counting, and event detection / verification [1]', default=1)
     general.add_argument('-v', '--verbose', dest='verbose', action='store_true', help='use verbose output mode [off]', default=False)
     general.add_argument('-d', '--debug', dest='debug', action='store_true', help='use debug output mode [off]', default=False)
 
