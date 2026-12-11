@@ -71,3 +71,42 @@ def test_end_to_end_build_and_test_parallel_with_spawn(spawn_start_method, tmpdi
                    '-a', bams_a,
                    '-b', bams_b])
     _check_files_testing(os.path.join(result_dir, 'testing'), os.path.join(out_dir, 'testing'), suffixes=['*.tsv'])
+
+
+def test_build_runs_sample_graphs_and_counting_in_parallel(spawn_start_method, tmpdir, monkeypatch):
+    """--parallel builds the graphs of the samples and counts the samples in worker processes, with the same results"""
+    import h5py
+    import inspect
+    from spladder import spladder
+
+    data_dir = os.path.join(os.path.dirname(__file__), 'testcase_events', 'data')
+    bams = ','.join([os.path.join(data_dir, 'align', 'testcase_events_1_sample%i.bam' % (i + 1)) for i in range(4)])
+    anno = os.path.join(str(tmpdir), 'anno.gtf')
+    with open(os.path.join(data_dir, 'testcase_events.gtf')) as fh_in, open(anno, 'w') as fh_out:
+        fh_out.write(fh_in.read())
+
+    pools = []
+    orig_pool = mp.Pool
+    def _pool(*args, **kwargs):
+        pools.append((inspect.stack()[1].function, kwargs.get('processes', args[0] if args else None)))
+        return orig_pool(*args, **kwargs)
+    monkeypatch.setattr(mp, 'Pool', _pool)
+
+    outs = {}
+    for par in ['1', '2']:
+        outs[par] = os.path.join(str(tmpdir), 'out%s' % par)
+        spladder.main(['spladder', 'build', '-a', anno, '-o', outs[par], '-b', bams, '--event-types', 'exon_skip', '--parallel', par])
+
+    callers = [x[0] for x in pools]
+    assert 'spladder' in callers and 'count_graph_coverage_wrapper' in callers
+    assert all(x[1] == 2 for x in pools)
+
+    for i in range(4):
+        fn = os.path.join('spladder', 'genes_graph_conf3.testcase_events_1_sample%i.pickle' % (i + 1))
+        with open(os.path.join(outs['1'], fn), 'rb') as f1, open(os.path.join(outs['2'], fn), 'rb') as f2:
+            assert f1.read() == f2.read()
+    fn = os.path.join('spladder', 'genes_graph_conf3.merge_graphs.count.hdf5')
+    with h5py.File(os.path.join(outs['1'], fn), 'r') as c1, h5py.File(os.path.join(outs['2'], fn), 'r') as c2:
+        assert set(c1.keys()) == set(c2.keys())
+        for k in c1.keys():
+            assert np.array_equal(c1[k][:], c2[k][:])
