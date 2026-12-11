@@ -52,8 +52,9 @@ omitted) :
 Each phase writes its results into the output directory and is skipped if its result files already
 exist. This way, an interrupted run can simply be started again and continues where it stopped.
 Existing results are not recomputed when inputs or settings change. If an existing result file is
-older than the files it was computed from, SplAdder warns about it. To recompute a result, delete
-its file and the files computed from it.
+older than the files it was computed from, SplAdder warns about it. This check uses the modification
+times of the files, which can be misleading after files were copied without keeping their time
+stamps. To recompute a result, delete its file and the files computed from it.
 
 In the following, we will provide more in-depth information for each of the phases and describe how
 the result can be influenced through the choice of command line parameters.
@@ -76,9 +77,9 @@ identified by the suffix ``.pickle``. The resulting file in our example would be
 instance to mask out certain regions from the annotation.
 This step is only performed once per annotation file. The summary files will then be re-used by any
 subsequent SplAdder run using the same annotation file. They are created again if the annotation file
-changed, or if the annotation filter settings described below (``--filter-overlap-*``,
-``--introns-unstranded``) differ from the ones the summary was created with. These settings are
-stored in ``annotation.gtf.pickle.settings``.
+content changed, or if the annotation filter settings described below (``--filter-overlap-*``,
+``--introns-unstranded``) differ from the ones the summary was created with. A checksum of the
+annotation and these settings are stored in ``annotation.gtf.pickle.settings``.
 
 The user can influence how SplAdder uses the annotation information in certain situations of
 ambiguity. However, none of these options is set by default.

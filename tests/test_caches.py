@@ -61,6 +61,26 @@ def test_annotation_pickle_renewed_when_annotation_changes(tmp_path):
     assert _prep_gene_names(str(tmp_path), anno) == ['g1']
 
 
+def test_annotation_pickle_renewed_when_annotation_changes_with_older_mtime(tmp_path):
+    ### e.g., the annotation was copied with its original time stamp after the pickle was created
+    anno = str(tmp_path / 'anno.gtf')
+    _write_gtf(anno, [('g1', 0, '+'), ('g2', 1000, '+')])
+    _prep_gene_names(str(tmp_path), anno)
+    _write_gtf(anno, [('g1', 0, '+'), ('g3', 1000, '+')])
+    _set_mtime(anno, -100)
+    assert _prep_gene_names(str(tmp_path), anno) == ['g1', 'g3']
+
+
+def test_annotation_pickle_reused_when_annotation_only_touched(tmp_path):
+    anno = str(tmp_path / 'anno.gtf')
+    _write_gtf(anno, [('g1', 0, '+')])
+    _prep_gene_names(str(tmp_path), anno)
+    mtime = os.stat(anno + '.pickle').st_mtime_ns
+    _set_mtime(anno, 100)
+    _prep_gene_names(str(tmp_path), anno)
+    assert os.stat(anno + '.pickle').st_mtime_ns == mtime
+
+
 def test_annotation_pickle_of_earlier_version_is_reused(tmp_path, capsys):
     anno = str(tmp_path / 'anno.gtf')
     _write_gtf(anno, [('g1', 0, '+')])
@@ -128,20 +148,42 @@ def _event_counts(out):
         return IN['event_counts'][:]
 
 
-def test_count_index_renewed_when_count_file_changes(tmp_path):
+def test_count_index_of_earlier_version_renewed(tmp_path):
     out = str(tmp_path)
     _build(out)
     counts = _event_counts(out)
 
-    ### index files of an earlier count file (here: of a different gene order)
+    ### index files as written by earlier versions (plain arrays), here of another count file
     fn_count = os.path.join(out, 'spladder', 'genes_graph_conf3.merge_graphs.count.hdf5')
-    for suffix in ['ids_segs', 'ids_edges', 'edge_idx']:
+    for key, suffix in [('gene_ids_segs', 'ids_segs'), ('gene_ids_edges', 'ids_edges'), ('edge_idx', 'edge_idx')]:
+        with h5py.File(fn_count, 'r') as IN:
+            data = IN[key][:]
         fn = fn_count + '.quick_' + suffix
-        with open(fn, 'rb') as fh:
-            data = pickle.load(fh)
         with open(fn, 'wb') as fh:
             pickle.dump(data[::-1], fh, -1)
-        _set_mtime(fn, -100)
+        _set_mtime(fn, 100)
+    for fn in glob.glob(os.path.join(out, 'merge_graphs_exon_skip_C3.*')):
+        if not fn.endswith('_C3.pickle'):
+            os.remove(fn)
+
+    _build(out)
+    assert np.array_equal(_event_counts(out), counts)
+
+
+def test_count_index_of_other_count_file_not_used(tmp_path):
+    ### index files that belong to another count file, but are newer (e.g., copied)
+    out = str(tmp_path)
+    _build(out)
+    counts = _event_counts(out)
+
+    fn_count = os.path.join(out, 'spladder', 'genes_graph_conf3.merge_graphs.count.hdf5')
+    for key, suffix in [('gene_ids_segs', 'ids_segs'), ('gene_ids_edges', 'ids_edges'), ('edge_idx', 'edge_idx')]:
+        with h5py.File(fn_count, 'r') as IN:
+            data = IN[key][:]
+        fn = fn_count + '.quick_' + suffix
+        with open(fn, 'wb') as fh:
+            pickle.dump({'count_id': 'another_count_file', 'data': data[::-1]}, fh, -1)
+        _set_mtime(fn, 100)
     for fn in glob.glob(os.path.join(out, 'merge_graphs_exon_skip_C3.*')):
         if not fn.endswith('_C3.pickle'):
             os.remove(fn)
@@ -158,3 +200,21 @@ def test_warning_when_reusing_outdated_output(tmp_path, capsys):
     _build(out)
     err = capsys.readouterr().err
     assert 'genes_graph_conf3.merge_graphs.pickle is older than' in err
+
+
+def test_count_index_falls_back_to_mtime_for_count_file_without_id(tmp_path):
+    from spladder.alt_splice.verify import _load_count_index
+    fn_count = str(tmp_path / 'x.count.hdf5')
+    with h5py.File(fn_count, 'w') as OUT:
+        OUT.create_dataset(name='edge_idx', data=np.arange(5))
+    fn_quick = fn_count + '.quick_edge_idx'
+    with open(fn_quick, 'wb') as fh:
+        pickle.dump(np.arange(5)[::-1], fh, -1)
+    ### newer than the count file: reused
+    _set_mtime(fn_quick, 100)
+    assert list(_load_count_index(fn_count, 'edge_idx', 'quick_edge_idx')) == [4, 3, 2, 1, 0]
+    ### older: renewed
+    with open(fn_quick, 'wb') as fh:
+        pickle.dump(np.arange(5)[::-1], fh, -1)
+    _set_mtime(fn_quick, -100)
+    assert list(_load_count_index(fn_count, 'edge_idx', 'quick_edge_idx')) == [0, 1, 2, 3, 4]
