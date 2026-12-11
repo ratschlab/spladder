@@ -10,6 +10,33 @@ from . import settings
 from . import init
 from .reads import summarize_chr
 
+def _annotation_settings(options):
+    """the settings the stored annotation depends on"""
+    return {'filter_overlap_genes': bool(getattr(options, 'filter_overlap_genes', False)),
+            'filter_overlap_exons': bool(getattr(options, 'filter_overlap_exons', False)),
+            'filter_overlap_transcripts': bool(getattr(options, 'filter_overlap_transcripts', False)),
+            'introns_unstranded': bool(getattr(options, 'introns_unstranded', False))}
+
+def _annotation_pickle_outdated(options):
+    """check whether the stored annotation can be used: it must be newer than the annotation and
+    built with the same settings (stored next to it)"""
+    fn_pickle = options.annotation + '.pickle'
+    if not os.path.exists(fn_pickle):
+        return False
+    if os.path.getmtime(options.annotation) > os.path.getmtime(fn_pickle):
+        print('Annotation %s changed since %s was created. Renewing it.' % (options.annotation, fn_pickle), file=sys.stderr)
+        return True
+    if not os.path.exists(fn_pickle + '.settings'):
+        print('NOTE: %s does not record its annotation filter settings (created by an earlier SplAdder version). It is reused as it is. '
+              'If --filter-overlap-* or --introns-unstranded changed since, delete it.' % fn_pickle, file=sys.stderr)
+        return False
+    with open(fn_pickle + '.settings', 'rb') as fh:
+        settings_stored = pickle.load(fh)
+    if settings_stored != _annotation_settings(options):
+        print('%s was created with other annotation filter settings. Renewing it.' % fn_pickle, file=sys.stderr)
+        return True
+    return False
+
 def prep_annotation(options):
 
     ### load confidence level settings
@@ -18,7 +45,7 @@ def prep_annotation(options):
 
     ### pre-process annotation, if necessary
     if options.annotation.split('.')[-1] != 'pickle':
-        if not os.path.exists(options.annotation + '.pickle'):
+        if not os.path.exists(options.annotation + '.pickle') or _annotation_pickle_outdated(options):
             if options.annotation.split('.')[-1].lower() in ['gff', 'gff3']:
                 (genes, options) = init.init_genes_gff3(options)
             elif options.annotation.split('.')[-1].lower() in ['gtf']:
@@ -26,6 +53,8 @@ def prep_annotation(options):
             else:
                 print('ERROR: Unknown annotation format. File needs to end in gtf or gff/gff3\nCurrent file: %s' % (options.annotation), file=sys.stderr)
                 sys.exit(1)
+            with open(options.annotation + '.pickle.settings', 'wb') as fh:
+                pickle.dump(_annotation_settings(options), fh, -1)
         options.annotation += '.pickle'
 
     ### add anotation contigs into lookup table
@@ -50,15 +79,36 @@ def _append_chrms_from_header(bfn, options):
 
     return options
 
+def _read_filter_str(read_filter):
+    return ';'.join(['%s=%s' % (k, read_filter[k]) for k in sorted(read_filter)])
+
+def _filt_outdated(fn_filt, read_filter):
+    """check whether the filtered sparse BAM file was created with another read filter"""
+    with h5py.File(fn_filt, 'r') as IN:
+        stored = IN.attrs.get('read_filter')
+    if stored is None:
+        print('WARNING: %s does not record its read filter (created by an earlier SplAdder version). It is reused as it is. '
+              'If --readlen or the read filter changed since, delete it.' % fn_filt, file=sys.stderr)
+        return False
+    if isinstance(stored, bytes):
+        stored = stored.decode()
+    if stored != read_filter:
+        print('%s was created with another read filter (%s, now %s). Renewing it.' % (fn_filt, stored, read_filter), file=sys.stderr)
+        return True
+    return False
+
 def prep_sparse_bam_filtered(options):
 
+    read_filter = _read_filter_str(options.read_filter)
     for bfn in options.bam_fnames:
-        if bfn.lower().split('.')[-1] in ['bam', 'cram'] and not os.path.exists(re.sub(r'\.[bB][aA][mM]|\.[cC][rR][aA][mM]$', '', bfn) + '.conf_%i' % options.confidence + '.filt.hdf5'):
+        fn_filt = re.sub(r'\.[bB][aA][mM]|\.[cC][rR][aA][mM]$', '', bfn) + '.conf_%i' % options.confidence + '.filt.hdf5'
+        if bfn.lower().split('.')[-1] in ['bam', 'cram'] and (not os.path.exists(fn_filt) or _filt_outdated(fn_filt, read_filter)):
 
             if not hasattr(options, 'chrm_lookup'):
                 options = _append_chrms_from_header(bfn, options)
 
-            OUT = h5py.File(re.sub(r'\.[bB][aA][mM]|\.[cC][rR][aA][mM]$', '', bfn) + '.conf_%i' % options.confidence + '.filt.hdf5', 'w')
+            OUT = h5py.File(fn_filt, 'w')
+            OUT.attrs['read_filter'] = read_filter
             if options.parallel > 1:
                 import multiprocessing as mp
                 pool = mp.Pool(processes=options.parallel)
