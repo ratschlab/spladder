@@ -5,4 +5,4 @@ scipy>=1.13
 intervaltree>=3.0.0
 h5py>=2.2
 pysam>=0.22.0
-statsmodels>=0.14.0
+statsmodels>=0.14.6
