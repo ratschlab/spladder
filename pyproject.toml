@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spladder"
+dynamic = ["version", "dependencies"]
+description = "Tool for the detection and quantification of alternative splicing events from RNA-Seq data."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "BSD-3-Clause"
+license-files = ["COPYRIGHT"]
+authors = [{ name = "Andre Kahles", email = "andre.kahles@inf.ethz.ch" }]
+keywords = ["spladder"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Natural Language :: English",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+
+[project.urls]
+Homepage = "https://github.com/ratschlab/spladder"
+Documentation = "https://spladder.readthedocs.io"
+
+[project.scripts]
+spladder = "spladder.spladder:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "spladder.__version__" }
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+include = ["spladder*"]
+
+[tool.pytest.ini_options]
+addopts = "--ignore=spladder/spladder_test.py"
+
+[tool.bumpversion]
+current_version = "3.2.0"
+commit = true
+tag = false
+
+[[tool.bumpversion.files]]
+filename = "spladder/__init__.py"
+search = "__version__ = '{current_version}'"
+replace = "__version__ = '{new_version}'"
+
+[[tool.bumpversion.files]]
+filename = "docs/source/conf.py"
+search = "release = u'{current_version}'"
+replace = "release = u'{new_version}'"
