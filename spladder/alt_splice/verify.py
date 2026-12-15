@@ -5,13 +5,13 @@ import sys
 import os
 
 import multiprocessing as mp 
-import signal as sig
 
 if __package__ is None:
     __package__ = 'modules.alt_splice'
 
 from ..utils import *
-from ..helpers import log_progress
+from ..helpers import log_progress, init_worker
+from ..hdf5 import get_file_id
 from ..classes.segmentgraph import Segmentgraph
 
 def verify_mult_exon_skip(event, gene, counts_segments, counts_edges, options):
@@ -20,7 +20,7 @@ def verify_mult_exon_skip(event, gene, counts_segments, counts_edges, options):
     # (0) exon coordinates are valid (>= 0 && start < stop && non-overlapping) & skipped exon coverage >= FACTOR * mean(pre, after)
     # (1) inclusion count first intron >= threshold
     # (2) inclusion count last intron >= threshold
-    # (3) avg inclusion count inner exons >= threshold
+    # (3) avg inclusion count of the introns between inner exons >= threshold
     # (4) skip count >= threshold
 
     info = np.array([1, 0, 0, 0, 0, 0, 0, 0, 0, 0], dtype='float')
@@ -107,7 +107,7 @@ def verify_mult_exon_skip(event, gene, counts_segments, counts_edges, options):
        (options.use_anno_support and intron_aft in gene.introns_anno):
         verified[2] = 1
     # sum_inner_exon_conf
-    if ((info[7] / info[8]) >= options.mult_exon_skip['min_non_skip_count']) or \
+    if ((info[7] / (info[8] - 1)) >= options.mult_exon_skip['min_non_skip_count']) or \
        (options.use_anno_support and len(introns_inner.intersection(gene.introns_anno)) == len(introns_inner)):
         verified[3] = 1 
     # exon_pre_exon_aft_conf
@@ -480,23 +480,18 @@ def verify_wrapper(ev, genes, gidx_min, gene_ids_edges, gene_ids_segs, edge_idx,
             genes[_g_idx].segmentgraph = Segmentgraph(genes[_g_idx])
             genes[_g_idx].to_sparse()
 
-        ### there are no edges present in the event
-        if gene_ids_edges.shape[0] == 0:
-            ver, info = verify_empty(event_type)
-            counts.append(np.array([info]))
-            verified.append([ver for _ in sample_idx])
-            continue
+        if isinstance(sample_idx, int):
+            sample_idx = [sample_idx]
 
-        gr_idx_segs = np.where(gene_ids_segs == g_idx)[0]
+        ### there are no edges present in the event
         gr_idx_edges = np.where(gene_ids_edges == g_idx)[0]
         if gr_idx_edges.shape[0] == 0:
             ver, info = verify_empty(event_type)
-            counts.append(np.array([info]))
-            verified.append([ver for _ in sample_idx])
+            counts.append(np.tile(info, (len(sample_idx), 1)))
+            verified.append(np.array([ver for _ in sample_idx], dtype='bool'))
             continue
 
-        if isinstance(sample_idx, int):
-            sample_idx = [sample_idx]
+        gr_idx_segs = np.where(gene_ids_segs == g_idx)[0]
 
         ### laod relevant count data from HDF5
         segments = np.atleast_2d(IN['segments'][gr_idx_segs, :])[:, sample_idx]
@@ -529,6 +524,30 @@ def verify_wrapper(ev, genes, gidx_min, gene_ids_edges, gene_ids_segs, edge_idx,
     return (np.dstack(counts), np.dstack(verified), idx)
 
 
+def _load_count_index(fn_count, key, suffix):
+    """load index array key of the count file, from its quick-loading copy if that was made from
+    this count file: the copy records the ID of the count file; for count files of earlier
+    versions (without ID), the copy must not be older than the count file"""
+    fn_quick = fn_count + '.' + suffix
+    count_id = get_file_id(fn_count)
+    if os.path.exists(fn_quick):
+        with open(fn_quick, 'rb') as fh:
+            quick = pickle.load(fh)
+        if isinstance(quick, dict):
+            quick_id, data = quick.get('count_id'), quick.get('data')
+        else:
+            quick_id, data = None, quick
+        if count_id is not None:
+            if quick_id == count_id:
+                return data
+        elif quick_id is None and os.path.getmtime(fn_quick) >= os.path.getmtime(fn_count):
+            return data
+    with h5py.File(fn_count, 'r') as IN:
+        data = IN[key][:]
+    with open(fn_quick, 'wb') as fh:
+        pickle.dump({'count_id': count_id, 'data': data}, fh, -1)
+    return data
+
 def verify_all_events(ev, sample_idx=None, list_bam=None, event_type=None, options=None, out_fn=None):
 
     ### verify the events if demanded
@@ -541,28 +560,16 @@ def verify_all_events(ev, sample_idx=None, list_bam=None, event_type=None, optio
         if options.merge == 'single':
             (genes, inserted) = pickle.load(open('%s/spladder/genes_graph_conf%i.%s%s.pickle' % (options.outdir, options.confidence, options.samples[sample_idx], validate_tag), 'rb'))
             fn_count = '%s/spladder/genes_graph_conf%i.%s%s.count.hdf5' % (options.outdir, options.confidence, options.samples[sample_idx], validate_tag)
+            ### the per-sample count file only holds this sample
+            sample_idx = 0
         else:
             (genes, inserted) = pickle.load(open('%s/spladder/genes_graph_conf%i.%s%s.pickle' % (options.outdir, options.confidence, options.merge, validate_tag), 'rb'))
             fn_count = '%s/spladder/genes_graph_conf%i.%s%s.count.hdf5' % (options.outdir, options.confidence, options.merge, validate_tag)
 
         ### load count index data from hdf5
-        IN = h5py.File(fn_count, 'r')
-        if os.path.exists(fn_count + '.quick_ids_segs'):
-            gene_ids_segs = pickle.load(open(fn_count + '.quick_ids_segs', 'rb'))
-        else:
-            gene_ids_segs = IN['gene_ids_segs'][:]
-            pickle.dump(gene_ids_segs, open(fn_count + '.quick_ids_segs', 'wb'), -1)
-        if os.path.exists(fn_count + '.quick_ids_edges'):
-            gene_ids_edges = pickle.load(open(fn_count + '.quick_ids_edges', 'rb'))
-        else:
-            gene_ids_edges = IN['gene_ids_edges'][:]
-            pickle.dump(gene_ids_edges, open(fn_count + '.quick_ids_edges', 'wb'), -1)
-        if os.path.exists(fn_count + '.quick_edge_idx'):
-            edge_idx = pickle.load(open(fn_count + '.quick_edge_idx', 'rb'))
-        else:
-            edge_idx = IN['edge_idx'][:]
-            pickle.dump(edge_idx, open(fn_count + '.quick_edge_idx', 'wb'), -1)
-        IN.close()
+        gene_ids_segs = _load_count_index(fn_count, 'gene_ids_segs', 'quick_ids_segs')
+        gene_ids_edges = _load_count_index(fn_count, 'gene_ids_edges', 'quick_ids_edges')
+        edge_idx = _load_count_index(fn_count, 'edge_idx', 'quick_edge_idx')
 
         ### sort events by gene idx
         gene_idx_all = np.array([x.gene_idx for x in ev])
@@ -572,7 +579,7 @@ def verify_all_events(ev, sample_idx=None, list_bam=None, event_type=None, optio
         old_idx = np.argsort(s_idx)
 
         if options.parallel > 1:
-            pool = mp.Pool(processes=options.parallel, initializer=lambda: sig.signal(sig.SIGINT, sig.SIG_IGN))
+            pool = mp.Pool(processes=options.parallel, initializer=init_worker)
             binsize = 50
             maxsize = ev.shape[0]
             idx_chunks = [np.arange(x, min(x + binsize, maxsize)) for x in range(0, maxsize, binsize)]

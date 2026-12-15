@@ -10,24 +10,25 @@ if __name__ == "__main__":
 ### local imports
 from .verify import *
 from .write import *
-from ..helpers import compute_psi, codeUTF8
+from ..helpers import compute_psi, codeUTF8, warn_if_outdated
 
 def _prepare_count_hdf5(options, OUT, event_features, sample_idx=None):
     
     ### load gene info
-    if hasattr(options, 'spladderfile') and os.path.exists(options.spladderfile):
-        (genes, inserted) = pickle.load(open(options.spladderfile), 'rb')
+    validate_tag = ''
+    if options.validate_sg:
+        validate_tag = '.validated'
+    if not sample_idx is None:
+        (genes, inserted) = pickle.load(open('%s/spladder/genes_graph_conf%i.%s%s.pickle' % (options.outdir, options.confidence, options.samples[sample_idx], validate_tag), 'rb'))
     else:
-        validate_tag = ''
-        if options.validate_sg:
-            validate_tag = '.validated'
-        if not sample_idx is None:
-            (genes, inserted) = pickle.load(open('%s/spladder/genes_graph_conf%i.%s%s.pickle' % (options.outdir, options.confidence, options.samples[sample_idx], validate_tag), 'rb'))
-        else:
-            (genes, inserted) = pickle.load(open('%s/spladder/genes_graph_conf%i.%s%s.pickle' % (options.outdir, options.confidence, options.merge, validate_tag), 'rb'))
+        (genes, inserted) = pickle.load(open('%s/spladder/genes_graph_conf%i.%s%s.pickle' % (options.outdir, options.confidence, options.merge, validate_tag), 'rb'))
 
     ### write sample and gene indices to hdf5
-    OUT.create_dataset(name='samples', data=codeUTF8(options.samples))
+    if sample_idx is not None:
+        samples = options.samples[[sample_idx]]
+    else:
+        samples = options.samples
+    OUT.create_dataset(name='samples', data=codeUTF8(samples))
     OUT['strains'] = h5py.SoftLink('/samples')
     OUT.create_dataset(name='event_features', data=codeUTF8(np.array(event_features, dtype='str')))
     OUT.create_dataset(name='gene_names', data=codeUTF8(np.array([x.name for x in genes], dtype='str')))
@@ -62,6 +63,13 @@ def analyze_events(event_type, bam_fnames, options, sample_idx=None):
     fn_out_conf_gff3 = fn_out_conf.replace('.pickle', '.gff3')
     fn_out_conf_tcga = fn_out_conf.replace('.pickle', '.tcga.txt' + gz_suffix)
     fn_out_conf_icgc = fn_out_conf.replace('.pickle', '.icgc.txt' + gz_suffix)
+
+    if os.path.exists(fn_out_count):
+        warn_if_outdated(fn_out_count, [fn_out])
+    for fn in [fn_out_conf, fn_out_txt, fn_out_struc, fn_out_bed, fn_out_gff3, fn_out_conf_txt, fn_out_conf_struc,
+               fn_out_conf_bed, fn_out_conf_gff3, fn_out_conf_tcga, fn_out_conf_icgc]:
+        if os.path.exists(fn) and os.path.exists(fn_out_count):
+            warn_if_outdated(fn, [fn_out_count])
 
     ### check if there is anything to do
     if os.path.exists(fn_out_txt) and os.path.exists(fn_out_conf_txt) and os.path.exists(fn_out_conf_tcga) and os.path.exists(fn_out_conf_icgc) and os.path.exists(fn_out_conf_gff3):
@@ -153,7 +161,7 @@ def analyze_events(event_type, bam_fnames, options, sample_idx=None):
         if os.path.exists(fn_out_txt):
             print('%s already exists' % fn_out_txt)
         else:
-            write_events_txt(fn_out_txt, options.samples, events_all, fn_out_count)
+            write_events_txt(fn_out_txt, options.samples if sample_idx is None else options.samples[[sample_idx]], events_all, fn_out_count)
 
     if options.output_struc:
         if os.path.exists(fn_out_struc):

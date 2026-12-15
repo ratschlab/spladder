@@ -49,6 +49,13 @@ omitted) :
     splice sites, mutual exclusive exons and multiple (coordinated) exon skips. Each event can be
     quantified using the graph quantifications from the previous step.
 
+Each phase writes its results into the output directory and is skipped if its result files already
+exist. This way, an interrupted run can simply be started again and continues where it stopped.
+Existing results are not recomputed when inputs or settings change. If an existing result file is
+older than the files it was computed from, SplAdder warns about it. This check uses the modification
+times of the files, which can be misleading after files were copied without keeping their time
+stamps. To recompute a result, delete its file and the files computed from it.
+
 In the following, we will provide more in-depth information for each of the phases and describe how
 the result can be influenced through the choice of command line parameters.
 
@@ -69,25 +76,35 @@ identified by the suffix ``.pickle``. The resulting file in our example would be
 ``annotation.gtf.pickle``. Depending on the settings, additional files might be created, for
 instance to mask out certain regions from the annotation.
 This step is only performed once per annotation file. The summary files will then be re-used by any
-subsequent SplAdder run using the same annotation file.
+subsequent SplAdder run using the same annotation file. They are created again if the annotation file
+content changed, or if the annotation filter settings described below (``--filter-overlap-*``,
+``--introns-unstranded``) differ from the ones the summary was created with. A checksum of the
+annotation and these settings are stored in ``annotation.gtf.pickle.settings``.
 
 The user can influence how SplAdder uses the annotation information in certain situations of
 ambiguity. However, none of these options is set by default.
 
-In cases of annotations overlapping on the same strand, one can remove the annotation on three
-different levels.
+In cases of overlapping annotations, one can remove the affected genes from the annotation on
+three different levels.
 
-If two exons of different genes overlap on the same strand, one can remove them with::
+If two genes on the same strand share an exon with identical coordinates, one can remove both
+genes with::
 
     spladder build ... --filter-overlap-exons ...
 
-If two transcripts of different genes overlap on the same strand, one can remove them with::
+If ``--introns-unstranded`` is set as well (see :ref:`graph_augmentation`), the data is treated as
+unstranded and genes on opposite strands that share an exon are removed, too.
+
+If a transcript contains exons that overlap each other, one can remove the gene it belongs to with::
 
     spladder build ... --filter-overlap-transcripts ...
 
-If two genes overlap on the same strand::
+If two genes overlap on the same strand, one can remove both genes with::
 
     spladder build ... --filter-overlap-genes ...
+
+As for ``--filter-overlap-exons``, genes on opposite strands that overlap are only removed if
+``--introns-unstranded`` is set as well.
 
 .. _graph_augmentation:
 
@@ -156,6 +173,24 @@ alignment files, also the path to the indexed reference sequence used for compre
     add::
 
         spladder build ... --no-insert-ni ...
+
+    New introns are taken from spliced alignments, and their orientation from the ``XS`` tag of the
+    alignment (as set by most spliced aligners; STAR only sets it with ``--outSAMstrandField
+    intronMotif``). By default, an intron is used for genes on the strand given by its ``XS`` tag.
+    Introns from alignments without ``XS`` tag are only used for genes on the positive strand. To
+    also use them for genes on the negative strand (introns with ``XS`` tag are still only used on
+    their strand), one would add::
+
+        spladder build ... --use-unoriented-introns ...
+
+    Alternatively, the orientation can be ignored entirely, so that every intron can be used for
+    genes on either strand::
+
+        spladder build ... --introns-unstranded ...
+
+    The two options cannot be combined. When using ``--use-unoriented-introns`` together with
+    ``--sparse-bam``, sparse files created by SplAdder versions before this option existed need to
+    be deleted and re-created.
 
     On the other hand, additional steps for graph cleaning are not switched on by default. For
     instance the removal of exons shorter than 9nt from the graph can be add with::
@@ -255,7 +290,7 @@ alignment files, also the path to the indexed reference sequence used for compre
     general marginal and we would not advise to use this setting in general. If you would like to
     try it nevertheless, you can do so with::
 
-        spladder build ... --merge_strat merge_all ...
+        spladder build ... --merge-strat merge_all ...
 
 **Validation**
     SplAdder has the option to validate edges in the graph. This is relevant when working on larger
@@ -363,7 +398,7 @@ entirely (for instance to carry it out at a later point in time). This is done v
     +----+-----------------------------------------------------------------------------------+
     | 2  | inclusion count last intron >= threshold                                          |
     +----+-----------------------------------------------------------------------------------+
-    | 3  | avg inclusion count inner exons >= threshold                                      |
+    | 3  | avg inclusion count of introns between inner exons >= threshold                   |
     +----+-----------------------------------------------------------------------------------+
     | 4  | skip count >= threshold                                                           |
     +----+-----------------------------------------------------------------------------------+ 
@@ -491,6 +526,44 @@ switched off. To generate them, for instance in `pdf` format, you would use::
 
     spladder test ... --diagnose-plots --plot-format pdf ...
 
+.. _test_filters:
+
+Which events are tested
+^^^^^^^^^^^^^^^^^^^^^^^
+Each event is tested through its two isoforms. For each isoform, the count vector holds the
+junction counts of that isoform in all samples of both groups, followed by the expression counts of
+the gene in the same samples. Before and during testing, the following filters apply, in this order:
+
+#. **Coverage** (``--max-zero-frac``): an isoform passes if, in at least one of the two groups, the
+   fraction of samples with a junction count of at most 1 is not larger than ``--max-zero-frac``.
+   Events where neither isoform passes are removed and do not appear in the output.
+#. **Delta PSI** (``--dpsi``): events with an absolute difference of mean PSI between the groups
+   smaller than ``--dpsi`` are not tested.
+#. **Dispersion estimation** (``--min-count``): an isoform is not used if the sum of its
+   size-factor normalized counts over all samples is smaller than ``--min-count``, or if more than
+   60% of its values are 0. Both criteria are computed over the whole count vector, that is,
+   junction counts *and* gene expression counts together.
+#. **Zero counts at test time** (``--max-zero-frac``): an isoform is not tested if the number of
+   samples with a junction count of 0, pooled over both groups, is larger than ``--max-zero-frac``
+   times the number of samples.
+
+An event is tested if at least one of its isoforms passes all filters. If both isoforms are tested,
+the larger of the two p-values is reported. Events that pass the coverage filter but are not tested
+are reported with p-value ``nan`` and are not counted in the multiple testing correction.
+
+Few events or samples without counts
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The dispersion of each isoform is shrunk towards a trend that is fitted over all isoforms of the
+event type. If too few isoforms have a dispersion estimate to fit this trend, a constant trend (the
+median of the estimates) is used instead and a warning is printed. If no isoform of an event type
+has a dispersion estimate, that event type is skipped with a message and testing continues with the
+next one.
+
+Samples are normalized with size factors, which cannot be computed for a sample without counts. If
+a sample has no gene expression counts at all, testing stops with an error that names the sample;
+this usually points to a problem with its alignment, and the sample should be removed from the
+conditions. If a sample has no counts for any event of one type, that event type is skipped.
+
 If several compute cores are available, the computation of the testing can be accelerated by
 allowing parallel access. If 4 cores should be used::
 
@@ -536,6 +609,10 @@ defined for each type):
         
         spladder viz --track splicegraph gene1
 
+      Genes are given by their full ID as in the annotation (e.g., `MSTRG.12` or
+      `ENSG00000101412.13`). A trailing version number can be left out (`ENSG00000101412`), as long
+      as this identifies a single gene.
+
     - **transcript** shows the structure of all annotated transcripts for each of the given genes.
       If not ``TYPE_INFO`` is provided, the gene(s) from the ``--range`` argument are used. To plot
       the splicing graph for gene with ID `gene1`, one would use::
@@ -559,6 +636,9 @@ defined for each type):
         
         spladder viz --range gene gene1 --track event any
 
+      Event types without an event number (and ``any``) always need the gene(s) given with
+      ``--range gene``. If the gene has no confirmed events of that type, the track stays empty.
+
     - **coverage** shows the coverage information in the given range for all samples provided in
       ``TYPE_INFO``. To show coverage for samples `alignment1.bam` and `alignment2.bam`, one would
       use::
@@ -577,8 +657,16 @@ defined for each type):
                              wildtype:alignment1.bam,alignment2.bam \
                              mutant:alignment3.bam,alignment4.bam
 
+      The coverage is normalized with the size factors of the SplAdder run. Groups containing a file
+      that was not part of the run are shown without normalization. Of groups with more than 5 files,
+      5 randomly chosen files are shown. CRAM files need the reference genome given with
+      ``--reference``.
+
     - **segments** shows the coverage information in the given range as internally used by SplAdder
-      in the splicing graph, quantifying each exonic segment. The usage is analog to ``--coverage``. 
+      in the splicing graph, quantifying each exonic segment. The usage is analog to ``--coverage``,
+      but only samples of the SplAdder run can be shown. If no samples are given, all samples are
+      shown as one group. The segments of the genes given with ``--range gene`` are shown or, if only
+      events are given, the segments of the genes these events belong to.
 
 Order of multiple tracks
 ^^^^^^^^^^^^^^^^^^^^^^^^
@@ -630,6 +718,9 @@ defined for each type):
         spladder viz --range coordinate chr1 100000 101000
 
 .. note:: The ``--range`` parameter can be used multiple times to combine several ranges. Please note that all provided ranges will be combined into a joint range including all other ranges before plotting. Also note that plotting ranges on different chromosomes is currently not supported as well as plotting ranges exceeding a total length of 1 000 000 bases.
+
+If the graphs were built with a merge strategy other than the default ``merge_graphs``, the same
+strategy has to be given to ``viz``, e.g., ``-M merge_all``.
 
 Output names and formats
 ^^^^^^^^^^^^^^^^^^^^^^^^
@@ -686,10 +777,11 @@ instance the top 5 exon skip events, one would use::
 This will create 5 separate plots. The output name will have descriptive suffixes, to tell them
 apart.
 
-It can happen that the output for testing with SplAdder was written into a user-defined directory
-and not into the default SplAdder output directory. In this case, the directory can be specified
-using ``--testdir``. For instance, if the test results can be found in `mytestingdir`, the SplAdder
-call would need to be adapted as follows::
+It can happen that the output for testing with SplAdder was moved into a user-defined directory
+and is not in the default SplAdder output directory. In this case, the directory can be specified
+using ``--testdir``. This is either the directory containing the ``TESTCASE`` directory, or the
+directory containing the test results itself. For instance, if the test results can be found in
+`mytestingdir`, the SplAdder call would need to be adapted as follows::
 
     spladder viz ... --test default exon_skip 5 --testdir mytestingdir
 

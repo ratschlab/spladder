@@ -9,12 +9,11 @@ import sys
 import operator
 
 import multiprocessing as mp 
-import signal as sig
 
-from ..helpers import log_progress
+from ..helpers import log_progress, init_worker
 from functools import reduce
 
-@jit(nopython=True)
+@jit(nopython=True, cache=True)
 def _detect_multipleskips_fastcore(ix, gene_name, num_exons, edges, labels, edge_limit, idx_multiple_skips, exon_multiple_skips):
 
     # adjecency matrix: upper half only
@@ -163,7 +162,7 @@ def detect_multipleskips(genes, gidx, log=False, edge_limit=300):
 
     return (idx_multiple_skips, exon_multiple_skips)
 
-@jit(nopython=True)
+@jit(nopython=True, cache=True)
 def _detect_intronreten_fastcore(ix, num_exons, vertices, edges, idx_intron_reten, intron_intron_reten):
 
     introns = np.zeros((0, 2), dtype=np.int64)
@@ -245,7 +244,7 @@ def detect_intronreten(genes, gidx, log=False, edge_limit=1000):
 
     return (idx_intron_reten, intron_intron_reten)
 
-@jit(nopython=True)
+@jit(nopython=True, cache=True)
 def _detect_exonskips_fast(ix, num_exons, edges, idx_exon_skips, exon_exon_skips):
 
     for exon_idx in range(num_exons - 2): #first exon
@@ -298,7 +297,7 @@ def detect_exonskips(genes, gidx, log=False, edge_limit=1000):
 
     return (idx_exon_skips, exon_exon_skips)
 
-@jit(nopython=True)
+@jit(nopython=True, cache=True)
 def _detect_altprime_fastcore(ix, num_exons, vertices, edges, strand, idx_alt_5prime, idx_alt_3prime, exon_alt_5prime, exon_alt_3prime):
 
     MIN_OVERLAP = 11 # two exons that are alternative should overlap by at least the length
@@ -443,7 +442,7 @@ def detect_altprime(genes, gidx, log=False, edge_limit=1000):
     return (idx_alt_5prime, exon_alt_5prime, idx_alt_3prime, exon_alt_3prime)
 
 
-@jit(nopython=True)
+@jit(nopython=True, cache=True)
 def _detect_xorexons_fastcore(ix, gene_name, num_exons, edges, vertices, edge_limit, idx_xor_exons, exon_xor_exons):
     for exon_idx1 in range(num_exons - 3):
         for exon_idx2 in range(exon_idx1 + 1, num_exons - 2):
@@ -522,7 +521,7 @@ def detect_wrapper(genes, event_type, gidx, idx, edge_limit, log=False):
 def detect_events(genes, event_type, idx, options):
 
     if options.parallel > 1:
-        pool = mp.Pool(processes=options.parallel, initializer=lambda: sig.signal(sig.SIGINT, sig.SIG_IGN))
+        pool = mp.Pool(processes=options.parallel, initializer=init_worker)
         binsize = 3
         maxsize = idx.shape[0]
         idx_chunks = [np.arange(x, min(x + binsize, maxsize)) for x in range(0, maxsize, binsize)]

@@ -26,18 +26,20 @@ def single(exon_set, ax=None, x_range=None, count=1, color='blue', grid=False, l
                 max_ex = exon[1]
             else:
                 min_ex = min(min_ex, exon[0])
-                max_ex = max(max_ex, exon[1] + 1)
+                max_ex = max(max_ex, exon[1])
             if not padding is None:
                 min_ex = max(min_ex - padding, 0)
                 max_ex += padding
-            rect = matplotlib.patches.Rectangle((exon[0], -20 - ((count - 1 + i) * 25)), exon[1] - exon[0] + 1, 10, facecolor=color, edgecolor='none', alpha=0.7)
+            ### exons are 0-based, half open
+            rect = matplotlib.patches.Rectangle((exon[0], -20 - ((count - 1 + i) * 25)), exon[1] - exon[0], 10, facecolor=color, edgecolor='none', alpha=0.7)
             ax.add_patch(rect)
             if e_idx > 0:
-                ax.plot([exons[e_idx - 1, 1] + 1, exons[e_idx, 0]], [-15 - ((count - 1 + i) * 25), -15 - ((count - 1 + i) * 25)], 'b-')
+                ax.plot([exons[e_idx - 1, 1], exons[e_idx, 0]], [-15 - ((count - 1 + i) * 25), -15 - ((count - 1 + i) * 25)], 'b-')
 
         ### set genelet label
         if not label is None and i == (len(exon_set) - 1):
-            ax.text(exons.min() + (exons.max() - exons.min()) / 2, ((count + i) * -25) + 23, label, verticalalignment='center', horizontalalignment='center') 
+            ### clip the label to the axes: a label outside the plotting range would otherwise enlarge the saved figure
+            ax.text(exons.min() + (exons.max() - exons.min()) / 2, ((count + i) * -25) + 23, label, verticalalignment='center', horizontalalignment='center', clip_on=True)
 
     ### axes
     if x_range is None:

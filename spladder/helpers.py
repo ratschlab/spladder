@@ -1,4 +1,7 @@
+import os
+import sys
 import numpy as np
+import signal
 import warnings
 import intervaltree as it
 
@@ -6,6 +9,19 @@ if __package__ is None:
     __package__ = 'modules'
 
 from .reads import *
+
+def newer_inputs(fn_out, fn_inputs):
+    """return the files of fn_inputs that were changed after fn_out was written"""
+    mtime = os.path.getmtime(fn_out)
+    return [x for x in fn_inputs if os.path.exists(x) and os.path.getmtime(x) > mtime]
+
+def warn_if_outdated(fn_out, fn_inputs):
+    """warn that the existing fn_out, which is reused, is older than (some of) the files it was computed from"""
+    newer = newer_inputs(fn_out, fn_inputs)
+    if len(newer) > 0:
+        others = ' (and %i more)' % (len(newer) - 1) if len(newer) > 1 else ''
+        print('WARNING: %s is older than %s%s, which it was computed from. It is reused as it is. '
+              'To recompute it, delete it and the files computed from it.' % (fn_out, newer[0], others), file=sys.stderr)
 
 def make_introns_feasible(introns, genes, bam_fnames, options):
 
@@ -20,9 +36,15 @@ def make_introns_feasible(introns, genes, bam_fnames, options):
     unfeas = np.where((tmp1 > 200) | (tmp2 > 200))[0]
     print('found %i unfeasible genes' % unfeas.shape[0], file=fd_log)
 
+    ### tighten a copy of the read filter that is only used for the infeasible
+    ### genes; the original filter (also referenced by other settings, e.g.,
+    ### options.intron_retention['read_filter']) is restored afterwards
+    orig_read_filter = options.read_filter
+    options.read_filter = orig_read_filter.copy()
+
     while unfeas.shape[0] > 0:
-        ### make filter more stringent
-        options.read_filter['exon_len'] = min(36, options.read_filter['exon_len'] + 4)
+        ### make filter more stringent (never relax the anchor length)
+        options.read_filter['exon_len'] = max(options.read_filter['exon_len'], min(36, options.read_filter['exon_len'] + 4))
         options.read_filter['mincount'] = 2 * options.read_filter['mincount']
         options.read_filter['mismatch'] = max(options.read_filter['mismatch'] - 1, 0)
 
@@ -40,6 +62,8 @@ def make_introns_feasible(introns, genes, bam_fnames, options):
         for i in unfeas[idx]:
             print('[feasibility] set criteria for gene %s to: min_ex %i, min_conf %i, max_mism %i' % (genes[i].name, options.read_filter['exon_len'], options.read_filter['mincount'], options.read_filter['mismatch']), file=fd_log)
         unfeas = still_unfeas;
+
+    options.read_filter = orig_read_filter
 
     if fd_log != sys.stdout:
         fd_log.close()
@@ -71,12 +95,13 @@ def filter_introns_consensus(introns, genes, options):
                 k_idx = []
                 cnt_tot += introns[i, si].shape[0]
                 for j in range(introns[i, si].shape[0]):
+                    ### upper case: soft-masked genomes use lower case for repeats
                     if s == '+':
-                        don = REF.fetch(genes[i].chr, introns[i, si][j, 0], introns[i, si][j, 0] + 2)
-                        acc = REF.fetch(genes[i].chr, introns[i, si][j, 1] - 2, introns[i, si][j, 1])
+                        don = REF.fetch(genes[i].chr, introns[i, si][j, 0], introns[i, si][j, 0] + 2).upper()
+                        acc = REF.fetch(genes[i].chr, introns[i, si][j, 1] - 2, introns[i, si][j, 1]).upper()
                     else:
-                        don = rev_comp(REF.fetch(genes[i].chr, introns[i, si][j, 1] - 2, introns[i, si][j, 1]))
-                        acc = rev_comp(REF.fetch(genes[i].chr, introns[i, si][j, 0], introns[i, si][j, 0] + 2))
+                        don = rev_comp(REF.fetch(genes[i].chr, introns[i, si][j, 1] - 2, introns[i, si][j, 1]).upper())
+                        acc = rev_comp(REF.fetch(genes[i].chr, introns[i, si][j, 0], introns[i, si][j, 0] + 2).upper())
                     if acc in ACC_CONSENSUS and don in DON_CONSENSUS:
                         k_idx.append(j)
                 if len(k_idx) < introns[i, si].shape[0]:
@@ -150,7 +175,7 @@ def get_filename(which, options, sample=None):
     elif which == 'fn_collect_in':
         return os.path.join(options.outdir, 'spladder', 'genes_graph_conf%i.%s.%s%s.count.hdf5' % (options.confidence, options.merge, sample, validate_tag))
     elif which == 'fn_out_merge':
-        if options.merge == 'merge_graphs':
+        if options.merge in ['merge_graphs', 'merge_all']:
             return os.path.join(options.outdir, 'spladder', 'genes_graph_conf%i.%s.pickle' % (options.confidence, options.merge))
         else:
             return ''
@@ -192,6 +217,14 @@ def compute_psi(counts, event_type, options):
     return (psi, a, b)
 
 
+def init_worker():
+    """Pool initializer: let the parent process handle SIGINT.
+
+    Must be a module-level function (not a lambda) so it can be pickled
+    when worker processes are started via 'spawn' or 'forkserver'."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+
 def log_progress(idx, total, bins=50):
     
     global TIME0
@@ -216,4 +249,5 @@ def rev_comp(s):
          'G':'C', 'C':'G', 'g':'c', 'c':'g',
          'N':'N', 'n':'n'}
 
-    return ''.join([R[_] for _ in s][::-1])
+    ### ambiguous bases (IUPAC codes) become N
+    return ''.join([R.get(_, 'N') for _ in s][::-1])

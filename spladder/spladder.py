@@ -15,7 +15,7 @@ def parse_options(argv):
 
     """Parses options from the command line """
 
-    from argparse import ArgumentParser
+    from argparse import ArgumentParser, SUPPRESS
 
     parser = ArgumentParser(prog='spladder',
                             description=f'SplAdder - Graph-based splice event analysis; version: {__version__}')
@@ -29,21 +29,21 @@ def parse_options(argv):
     required.add_argument('-a', '--annotation', dest='annotation', metavar='FILE', help='file name for annotation in GTF/GFF3 or format', default='-', required=True)
 
     general = parser_build.add_argument_group('GENERAL')
-    general.add_argument('--parallel', dest='parallel', metavar='<INT>', type=int, help='use INT processors [1]', default=1)
+    general.add_argument('--parallel', dest='parallel', metavar='<INT>', type=int, help='use INT processes for building the graphs of the samples, counting, and event detection / verification [1]', default=1)
     general.add_argument('-v', '--verbose', dest='verbose', action='store_true', help='use verbose output mode [off]', default=False)
     general.add_argument('-d', '--debug', dest='debug', action='store_true', help='use debug output mode [off]', default=False)
 
     inputs = parser_build.add_argument_group('INPUT OPTIONS')
-    inputs.add_argument('-n', '--readlen', dest='readlen', metavar='INT', type=int, help='read length (used for automatic confidence levele settings) [36]', default=50)
+    inputs.add_argument('-n', '--readlen', dest='readlen', metavar='INT', type=int, help='read length (used for automatic confidence level settings) [50]', default=50)
     inputs.add_argument('--primary-only', dest='primary_only', action='store_true', help='only use primary alignments [on]', default=True)
     inputs.add_argument('--no-primary-only', dest='primary_only', action='store_false', default=True)
     inputs.add_argument('--var-aware', dest='var_aware', action='store_true', help='alignment files are variation aware (presence of XM and XG tags) [off]', default=False)
     inputs.add_argument('--no-var-aware', dest='var_aware', action='store_false', default=False)
     inputs.add_argument('--set-mm-tag', dest='mm_tag', help='sets the sequence of the mismatch tag used in alignments [NM]', default='NM')
     inputs.add_argument('--labels', dest='labels', metavar='STRING', help='use labels instead of bam file names (comma separated list) [-]', default='-')
-    inputs.add_argument('--filter-overlap-genes', dest='filter_overlap_genes', action='store_true', help='remove genes from annotation that overlap each other [off]', default=False)
-    inputs.add_argument('--filter-overlap-exons', dest='filter_overlap_exons', action='store_true', help='remove exons from annotation that overlap each other [off]', default=False)
-    inputs.add_argument('--filter-overlap-transcripts', dest='filter_overlap_transcripts', action='store_true', help='remove transcripts from annotation that overlap each other [off]', default=False)
+    inputs.add_argument('--filter-overlap-genes', dest='filter_overlap_genes', action='store_true', help='remove genes from annotation that overlap another gene on the same strand, or on either strand with --introns-unstranded [off]', default=False)
+    inputs.add_argument('--filter-overlap-exons', dest='filter_overlap_exons', action='store_true', help='remove genes from annotation that share an exon (same coordinates) with another gene on the same strand, or on either strand with --introns-unstranded [off]', default=False)
+    inputs.add_argument('--filter-overlap-transcripts', dest='filter_overlap_transcripts', action='store_true', help='remove genes from annotation that have a transcript with overlapping exons [off]', default=False)
     inputs.add_argument('--filter-consensus', dest='filter_consensus', metavar='STRING', help='require new junctions to have consensus (needs ref genome) [off]; choices: strict (GT/AG), lenient (G[TC]/AG)', default='')
     inputs.add_argument('--ignore-mismatches', dest='ignore_mismatches', action='store_true', help='does not filter by edit operations - does not require NM in BAM [off]', default=False)
     inputs.add_argument('--reference', dest='ref_genome', metavar='FILE', help='reference genome (only needed for CRAM file de-compression or consensus filtering)', default='')
@@ -83,9 +83,13 @@ def parse_options(argv):
     graph.add_argument('--no-remove-se', dest='remove_se', action='store_false', default=False)
     graph.add_argument('--validate-sg',  dest='validate_sg', action='store_true', help='validate splice graph [off]', default=False)
     graph.add_argument('--no-validate-sg', dest='validate_sg', action='store_false', default=False)
-    graph.add_argument('--re-infer-sg', dest='infer_sg', action='store_true', help='re-infer splice graph [off] (advanced)', default=False)
-    graph.add_argument('--no-re-infer-sg', dest='infer_sg', action='store_false', default=False)
+    ### --re-infer-sg was removed (it never worked in the Python version); still accepted to give a clear error
+    graph.add_argument('--re-infer-sg', dest='infer_sg', action='store_true', help=SUPPRESS, default=False)
+    graph.add_argument('--no-re-infer-sg', dest='infer_sg', action='store_false', help=SUPPRESS, default=False)
     graph.add_argument('--validate-sg-count', dest='sg_min_edge_count', metavar='INT', type=int, help='number of samples supporting an edge for it to be kept [min(10, #samples)]', default=10)
+    intron_strand = graph.add_mutually_exclusive_group()
+    intron_strand.add_argument('--introns-unstranded', dest='introns_unstranded', action='store_true', help='use all spliced alignments for augmenting genes on either strand, ignoring the XS tag [off]', default=False)
+    intron_strand.add_argument('--use-unoriented-introns', dest='use_unoriented_introns', action='store_true', help='also use spliced alignments without XS tag for augmenting minus strand genes (by default they are only used for plus strand genes); alignments with XS tag are only used for genes on that strand [off]', default=False)
 
     splice = parser_build.add_argument_group('AS EVENT EXTRACTION')
     splice.add_argument('--event-types', dest='event_types', metavar='STRING', help='list of alternative splicing events to extract [exon_skip,intron_retention,alt_3prime,alt_5prime,mult_exon_skip,mutex_exons]', default='exon_skip,intron_retention,alt_3prime,alt_5prime,mult_exon_skip,mutex_exons')
@@ -116,10 +120,10 @@ def parse_options(argv):
     inputs_test.add_argument('--validate-sg',  dest='validate_sg', action='store_true', help='splice graph is validated [off]', default=False)
     inputs_test.add_argument('--no-validate-sg', dest='validate_sg', action='store_false', default=False)
     testing = parser_test.add_argument_group('TESTING OPTIONS')
-    testing.add_argument('-C', '--correction', dest='correction', metavar='STR', help='method for multiple testing correction (BH, Bonferroni, Holm, Hochberg, BY, TSBH) [BH]', default='BH')
-    testing.add_argument('-0', '--max-zero-frac', dest='max_0_frac', metavar='FLOAT', type=float, help='max fraction of 0 values per event isoform quantification over all tested samples [0.5]', default=0.5)
+    testing.add_argument('-C', '--correction', dest='correction', metavar='STR', choices=['BH', 'Bonferroni', 'Holm', 'Hochberg', 'Hommel', 'BY', 'TSBH'], help='method for multiple testing correction (BH, Bonferroni, Holm, Hochberg, Hommel, BY, TSBH) [BH]', default='BH')
+    testing.add_argument('-0', '--max-zero-frac', dest='max_0_frac', metavar='FLOAT', type=float, help='max fraction of samples with (near) zero junction count for an event isoform to be tested; see docs for details [0.5]', default=0.5)
     testing.add_argument('--dpsi', dest='min_dpsi', metavar='FLOAT', type=float, help='Delta PSI cutoff between tested groups for events to be considered for testing [0.05]', default=0.05)
-    testing.add_argument('-i', '--min-count', dest='min_count', metavar='INT', type=int, help='min read count sum over all samples for an event isoform to be tested [10]', default=10)
+    testing.add_argument('-i', '--min-count', dest='min_count', metavar='INT', type=int, help='min sum of normalized counts (junction and gene expression counts combined) over all samples for an event isoform to be tested [10]', default=10)
     testing.add_argument('--cap-outliers', dest='cap_outliers', action='store_true', help='replace splice outliers with a max value [off]', default=False)
     testing.add_argument('--no-cap-outliers', dest='cap_outliers', action='store_false', default=False)
     testing.add_argument('--cap-exp-outliers', dest='cap_exp_outliers', action='store_true', help='replace expression outliers with a max value [on]', default=True)
@@ -151,6 +155,7 @@ def parse_options(argv):
     output_viz.add_argument('-m', '--mincount', dest='mincount', metavar='INT', type=int, help='minimum count of introns to be displayed in coverage plot [0]', default=0)
     output_viz.add_argument('-f', '--format', dest='format', metavar='STR', help='plot file format [pdf, png, d3]', default='pdf')
     output_viz.add_argument('-l', '--log', dest='log', action='store_true', help='plot coverage information in log scale [off]', default=False)
+    output_viz.add_argument('--reference', dest='ref_genome', metavar='FILE', help='reference genome (only needed for coverage tracks from CRAM files)', default='')
 
     general_viz = parser_viz.add_argument_group('GENERAL')
     general_viz.add_argument('-c', '--confidence', dest='confidence', metavar='INT', type=int, help='confidence level (0 lowest to 3 highest) [3]', default=3)
@@ -170,7 +175,7 @@ def parse_options(argv):
     align = parser_prep.add_argument_group('ALIGNMENTS')
     align.add_argument('-b', '--bams', dest='bams', metavar='FILE1,FILE2,...', help='alignment files in BAM format (comma separated list)', default='-', required=False)
     align.add_argument('--sparse-bam', dest='sparse_bam', action='store_true', help='store BAM content as sparse representation for later use [off]', default=False)
-    align.add_argument('-n', '--readlen', dest='readlen', metavar='INT', type=int, help='read length (used for automatic confidence levele settings) [36]', default=50)
+    align.add_argument('-n', '--readlen', dest='readlen', metavar='INT', type=int, help='read length (used for automatic confidence level settings) [50]', default=50)
     align.add_argument('-c', '--confidence', dest='confidence', metavar='INT', type=int, help='confidence level (0 lowest to 3 highest) [3]', default=3)
     align.add_argument('--primary-only', dest='primary_only', action='store_true', help='only use primary alignments [on]', default=True)
     align.add_argument('--no-primary-only', dest='primary_only', action='store_false', default=True)
@@ -182,9 +187,10 @@ def parse_options(argv):
 
     anno = parser_prep.add_argument_group('ANNOTATION')
     anno.add_argument('-a', '--annotation', dest='annotation', metavar='FILE', help='file name for annotation in GTF/GFF3 or format', default='-', required=False)
-    anno.add_argument('--filter-overlap-genes', dest='filter_overlap_genes', action='store_true', help='remove genes from annotation that overlap each other [off]', default=False)
-    anno.add_argument('--filter-overlap-exons', dest='filter_overlap_exons', action='store_true', help='remove exons from annotation that overlap each other [off]', default=False)
-    anno.add_argument('--filter-overlap-transcripts', dest='filter_overlap_transcripts', action='store_true', help='remove transcripts from annotation that overlap each other [off]', default=False)
+    anno.add_argument('--filter-overlap-genes', dest='filter_overlap_genes', action='store_true', help='remove genes from annotation that overlap another gene on the same strand, or on either strand with --introns-unstranded [off]', default=False)
+    anno.add_argument('--filter-overlap-exons', dest='filter_overlap_exons', action='store_true', help='remove genes from annotation that share an exon (same coordinates) with another gene on the same strand, or on either strand with --introns-unstranded [off]', default=False)
+    anno.add_argument('--introns-unstranded', dest='introns_unstranded', action='store_true', help='data is unstranded: --filter-overlap-genes and --filter-overlap-exons also compare genes on opposite strands [off]', default=False)
+    anno.add_argument('--filter-overlap-transcripts', dest='filter_overlap_transcripts', action='store_true', help='remove genes from annotation that have a transcript with overlapping exons [off]', default=False)
     parser_prep.set_defaults(func=spladder_prep)
 
     general_prep = parser_prep.add_argument_group('GENERAL')
@@ -221,6 +227,9 @@ def check_options(options, mode):
             if not options.filter_consensus in ['strict', 'lenient']:
                 sys.stderr.write('\nERROR: --filter-consensus only allows the following choices: strict, lenient\n')
                 sys.exit(1)
+        if options.infer_sg:
+            sys.stderr.write('\nERROR: --re-infer-sg is no longer supported (it did not work in any Python version of SplAdder)\n')
+            sys.exit(1)
 
 def main(argv=sys.argv):
 

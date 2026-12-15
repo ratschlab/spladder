@@ -112,7 +112,11 @@ The event hdf5 is structured as follows:
 - **iso2**: 2-dimensional matrix (S x E) containing the number of spliced reads in sample S
   supporting isoform 2 in event E:
 - **psi**: 2-dimensional matrix (S x E) containing the percent spliced in (PSI) value for event E
-  in sample S. PSI is computed as iso1 / (iso1 + iso2) 
+  in sample S. PSI is computed as iso2 / (iso1 + iso2). For exon skips, multiple exon skips,
+  intron retentions and alternative 3'/5' sites, isoform 1 is the shorter isoform (the one excluding
+  the alternative region), so PSI is the inclusion rate. Mutually exclusive exons have no shorter
+  isoform: isoform 1 contains the upstream alternative exon (`e2`, by genomic coordinate) and
+  isoform 2 the downstream one (`e3`), so PSI is the usage of the downstream exon.
 - **samples**: names of the samples counted
 - **strains**: names of the samples counted (kept for legacy)
 - **verified**: 3-dimensional bool matrix (S x V x E) indicating whether validation criterion V for
@@ -172,8 +176,8 @@ The below list details the event features for each of the supported event types:
     * **e3_cov**: mean coverage of the second skipped exon (second defined by genomic coordinates)
     * **e4_cov**: mean coverage of the right flanking exon (in genomic coordinates, ignoring strand)
     * **e1e2_conf**: number of spliced alignments spanning from left flanking to first exon
-    * **e2e4_conf**: number of spliced alignments spanning from left flanking to second exon
-    * **e1e3_conf**: number of spliced alignments spanning from first to right flanking exon
+    * **e1e3_conf**: number of spliced alignments spanning from left flanking to second exon
+    * **e2e4_conf**: number of spliced alignments spanning from first to right flanking exon
     * **e3e4_conf**: number of spliced alignments spanning from second to right flanking exon
 
 **Validation Criteria**
@@ -193,7 +197,7 @@ Following, we provide a list of the validation criteria per event type:
     #. exon coordinates are valid (>= 0 && start < stop && non-overlapping) & skipped exon coverage >= FACTOR * mean(pre, after)
     #. inclusion count first intron >= threshold
     #. inclusion count last intron >= threshold
-    #. avg inclusion count inner exons >= threshold
+    #. avg inclusion count of introns between inner exons >= threshold
     #. skip count >= threshold
 - **Intron Retention**
     #. counts meet criteria for min_retention_cov, min_retention_region and min_retetion_rel_cov 
@@ -272,8 +276,10 @@ following information:
 #. *alt_usage* -- list of binary values, indicating alternative usage of each exon (same order as in exon_pos)
 #. *gene_id* -- ID of gene
 #. *gene_name* -- Name of gene
-#. *p_val* -- raw p-value from differential test
-#. *p_val_adj* -- adjusted p-value from differential test
+#. *p_val* -- raw p-value from differential test; ``nan`` if the event was not tested (see
+   :ref:`test filters <test_filters>`)
+#. *p_val_adj* -- adjusted p-value from differential test; ``nan`` if the event was not tested.
+   Events that were not tested do not count towards the multiple testing correction.
 #. *dPSI* -- delta PSI (absolute difference between mean-PSI of group A and mean-PSI of group B)
 #. *mean_event_count_A* -- mean support for tested splice path in group A
 #. *mean_event_count_B* -- mean support for tested splice path in group B

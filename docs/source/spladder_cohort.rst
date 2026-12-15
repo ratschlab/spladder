@@ -34,6 +34,12 @@ parallelization benefit. For this to happen, you would need to submit the indivi
 compute cluster or similar. (If you have a machine with many cores available, you could also
 trivially parallelize by running several tasks in the background simultaneously.)
 
+On a single machine with several cores, a single ``spladder build`` call can use them as well: with
+``--parallel N``, the single graphs of the samples are built and the samples are counted in ``N``
+worker processes (as are event detection and verification). Each worker holds its own copy of the
+annotation or graph, so the memory use grows with ``N``. The merge itself is not parallelized; for
+large cohorts, use the chunked merge described below.
+
 1. Single graphs
 ^^^^^^^^^^^^^^^^
 In this first step, we will generate a splicing graph for each input sample. 
@@ -94,9 +100,11 @@ some time. This is also hard to parallelize over genes, as there is the option t
 genes, if they become too overlapping. If you really have many samples to merge (like hundreds or
 thousands), SplAdder offers the possibility to parallelize the merge over chunks of samples, using
 the option ``--chunked-merge LEVEL MAX_LEVEL START END``, where ``LEVEL`` is the current level of
-the merging tree, ``MAX_LEVEL`` is the height of the merging tree, and ``START`` and ``END``
-describe the node range at the current merge level. It is easiest to describe this using a small
-example. Assume we have 100 single sample graphs to be merged. Instead of merging all 100 samples
+the merging tree (counting from 1), ``MAX_LEVEL`` is the height of the merging tree, and ``START``
+and ``END`` describe the range of input graphs this call merges (0-based, ``END`` exclusive). At
+level 1, the inputs are the single sample graphs; at every further level, they are the graphs that
+the calls of the previous level produced, ordered by their ``START``. It is easiest to describe this
+using a small example. Assume we have 100 single sample graphs to be merged. Instead of merging all 100 samples
 progressively in one go, we could always merge 10 samples at a time in parallel. This will give us
 10 ten-sample graphs. These 10 graphs can now again be merged, resulting in the 100-sample graph.
 The total number of levels (``MAX_LEVEL``) can be computed as the ceiling of the chunksize-base
@@ -104,7 +112,7 @@ logarithm of the total number of samples. For our example this would be log_10 1
 
 Applying this to our 100 sample example::
     
-    ### first level, merging samples in groups of 10
+    ### first level, merging samples in groups of 10 (these calls can run in parallel)
     for i in $(seq 0 10 90)
     do
         spladder build -o spladder_out \
@@ -113,19 +121,29 @@ Applying this to our 100 sample example::
                    --merge-strat merge_graphs \
                    --no-extract-ase \
                    --no-quantify-graph \
-                   --chunked-merge 0 1 ${i} $((${i} + 10))
+                   --chunked-merge 1 2 ${i} $((${i} + 10))
     done
 
-    ### second level, merging the 10 ten-sample graphs
+    ### second (last) level, merging the 10 ten-sample graphs
     spladder build -o spladder_out \
                -a annotation.gtf \
                -b alignments.txt \
                --merge-strat merge_graphs \
                --no-extract-ase \
                --no-quantify-graph \
-               --chunked-merge 1 1 0 10
+               --chunked-merge 2 2 0 10
 
-Per default, the chunk size is 10, but can be adapted via the ``--chunksize`` option.
+The calls of levels below ``MAX_LEVEL`` only write their chunk graph
+(``genes_graph_conf<C>.<strategy>_level<LEVEL>_chunk<START>_<END>.pickle``) and stop; the call of
+the last level must merge all graphs of the previous level and writes the merged graph. With 1000
+samples, there would be three levels: 100 calls ``--chunked-merge 1 3 ${i} $((${i} + 10))``, 10
+calls ``--chunked-merge 2 3 ${i} $((${i} + 10))`` for ``i`` in 0, 10, ..., 90, and one call
+``--chunked-merge 3 3 0 10``.
+
+The chunked merge also works with ``--merge-strat merge_all``. Then the last level additionally
+merges the graph built from all alignments combined (``merge_bams``). If that graph does not exist
+yet, the last level builds it first; to build it in a separate step beforehand, run
+``spladder build ... --merge-strat merge_bams --no-extract-ase --no-quantify-graph``.
 
 3. Quantification
 ^^^^^^^^^^^^^^^^^
@@ -182,4 +200,8 @@ SplAdder to perform quantification and querying of intron coverage much more eff
 switch on the use of alignment summaries by::
 
     spladder build ... --sparse-bam ...
+
+The summaries are stored next to the alignment files. The filtered summaries
+(``<alignment>.conf_<C>.filt.hdf5``) record the read filter they were made with, which follows from
+the confidence level and ``--readlen``. They are created again if the read filter changes.
 

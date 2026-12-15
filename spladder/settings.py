@@ -39,12 +39,6 @@ def default_settings(options):
 
     options.intron_window = 5000
 
-    ### settings for cassette exons
-    options.cassette_exons = dict()
-    options.cassette_exons['min_cassette_cov'] = 5
-    options.cassette_exons['min_cassette_region'] = 0.9
-    options.cassette_exons['min_cassette_rel_diff'] = 0.5
-
     ### settings for short exon removal
     options.remove_exons = dict()
     options.remove_exons['terminal_short_extend'] = 40
@@ -61,7 +55,6 @@ def default_settings(options):
     options.exon_skip['min_skip_rel_cov'] = 0.05
    #options.exon_skip['max_exon_fold_diff'] = 4
    #options.exon_skip['max_skip_rel_cov'] = 1.5
-    options.exon_skip['intron_tolerance'] = 0
 
     ### settings for verifying mutually exclusive exons
     options.mutex_exons = dict()
@@ -92,8 +85,6 @@ def default_settings(options):
 
     options.no_reset_conf = False
 
-    options.do_merge_all = False
-
     ### define which output files are written
     options.output_filtered_txt = False
 
@@ -101,10 +92,22 @@ def default_settings(options):
     options.detect_trunc = False
     options.min_truncation_cov = 5
 
-    ### treat introns as unstranded
-    options.introns_unstranded = False
+    ### treat introns as unstranded (all spliced alignments are used for genes on either strand)
+    if not hasattr(options, 'introns_unstranded'):
+        options.introns_unstranded = False
+    ### use spliced alignments without XS tag for genes on either strand
+    if not hasattr(options, 'use_unoriented_introns'):
+        options.use_unoriented_introns = False
 
     return options
+
+
+def get_sample_name(fname):
+    """Derive the sample name from an alignment file name.
+
+    Build mode stores results under these names and test mode matches the
+    given condition files against them, so both must use this function."""
+    return re.sub(r'(\.[bB][aA][mM]|\.[hH][dD][fF]5)|\.[cC][rR][aA][mM]$', '', os.path.basename(fname))
 
 
 def parse_args(options, identity='main'):
@@ -142,6 +145,16 @@ def parse_args(options, identity='main'):
             print('ERROR: Annotation file %s can not be found\n\n' % options.annotation, file=sys.stderr)
             sys.exit(2)
         
+    ### options specific for prep mode: annotation and alignments are both optional
+    if identity == 'prep':
+        if options.annotation == '-' and options.bams == '-':
+            print('ERROR: Nothing to prepare - please provide an annotation (-a) and/or alignment files (-b)', file=sys.stderr)
+            sys.exit(2)
+        if options.annotation != '-' and not os.path.isfile(options.annotation):
+            print('ERROR: Annotation file %s can not be found\n\n' % options.annotation, file=sys.stderr)
+            sys.exit(2)
+        options.bam_fnames = options.bams.strip(',').split(',') if options.bams != '-' else []
+
     if identity == 'test':
         if options.conditionA == '-':
             print('ERROR: At least one sample for condition A required', file=sys.stderr)
@@ -153,17 +166,15 @@ def parse_args(options, identity='main'):
         options.conditionA = options.conditionA.strip(',').split(',')
         options.conditionB = options.conditionB.strip(',').split(',')
         if len(options.conditionA) > 0 and options.conditionA[0].lower().endswith('txt'):
-            options.conditionA = [str(x) for x in np.loadtxt(options.conditionA[0], dtype='str')]
+            options.conditionA = [str(x) for x in np.atleast_1d(np.loadtxt(options.conditionA[0], dtype='str'))]
         if len(options.conditionB) > 0 and options.conditionB[0].lower().endswith('txt'):
-            options.conditionB = [str(x) for x in np.loadtxt(options.conditionB[0], dtype='str')]
-        options.conditionA = [re.sub(r'(\.[bB][aA][mM]|\.[hH][dD][fF]5)|\.[nN][pP][zZ]|\.[cC][rR][aA][mM]$', '', x) for x in options.conditionA]
-        options.conditionB = [re.sub(r'(\.[bB][aA][mM]|\.[hH][dD][fF]5)|\.[nN][pP][zZ]|\.[cC][rR][aA][mM]$', '', x) for x in options.conditionB]
-        options.conditionA = [os.path.basename(x) for x in options.conditionA]
-        options.conditionB = [os.path.basename(x) for x in options.conditionB]
+            options.conditionB = [str(x) for x in np.atleast_1d(np.loadtxt(options.conditionB[0], dtype='str'))]
+        options.conditionA = [get_sample_name(x) for x in options.conditionA]
+        options.conditionB = [get_sample_name(x) for x in options.conditionB]
 
     ### check if we got a list of bam files in a text file instead of a comma separated list
     if len(options.bam_fnames) > 0 and options.bams != '-':
-        if identity == 'main' and options.bam_fnames[0].split('.')[-1] == 'txt':
+        if identity in ['main', 'prep'] and options.bam_fnames[0].split('.')[-1] == 'txt':
             options.bam_fnames = [str(x) for x in np.atleast_1d(np.loadtxt(options.bam_fnames[0], dtype='str'))]
 
         ### check existence of alignment files
@@ -185,7 +196,7 @@ def parse_args(options, identity='main'):
     options.samples = []
     if identity != 'viz':
         for i in range(len(options.bam_fnames)):
-            options.samples.append(re.sub(r'(\.[bB][aA][mM]|\.[hH][dD][fF]5)|\.[cC][rR][aA][mM]$', '', options.bam_fnames[i].split('/')[-1]))
+            options.samples.append(get_sample_name(options.bam_fnames[i]))
     options.samples = np.array(options.samples, dtype='str')
 
     ### adapt graph validation requirement to max number of samples

@@ -3,15 +3,16 @@
 
 import pickle
 import math
+import multiprocessing as mp
 import h5py
 import numpy as np
 import re
 
 from .classes.segmentgraph import Segmentgraph
 from .classes.counts import Counts
-from .helpers import log_progress, decodeUTF8, codeUTF8, get_filename
+from .helpers import log_progress, decodeUTF8, codeUTF8, get_filename, init_worker
 from .reads import *
-from .hdf5 import appendToHDF5
+from .hdf5 import appendToHDF5, set_file_id
 
 ### intermediate fix to load pickle files stored under previous version
 from .classes import gene as cgene
@@ -72,7 +73,7 @@ def count_graph_coverage(genes, fn_bam=None, options=None, fn_out=None):
                    os.path.exists(re.sub(r'\.[bB][aA][mM]|\.[cC][rR][aA][mM]$', '', fn_bam[f]) + '.hdf5')):
                     ### make sure that we query the right contig from cache
                     assert(gg.chr == contig)
-                    (tracks, intron_list) = add_reads_from_sparse_bam(gg, fn_bam[f], contig, options.confidence, types=['exon_track','intron_list'], filter=None, cache=bam_cache)
+                    (tracks, intron_list) = add_reads_from_sparse_bam(gg, fn_bam[f], contig, options.confidence, types=['exon_track','intron_list'], filter=None, cache=bam_cache, like_bam=True)
                 else:
                     ### add RNA-seq evidence to the gene structure
                     (tracks, intron_list) = add_reads_from_bam(gg, fn_bam[f], ['exon_track','intron_list'], None, options.var_aware, options.primary_only, mm_tag=options.mm_tag, cram_ref=options.ref_genome);
@@ -115,6 +116,19 @@ def count_graph_coverage(genes, fn_bam=None, options=None, fn_out=None):
         return counts
 
 
+### genes of a counting worker process, loaded once per process
+_worker_genes = None
+
+def _init_count_worker(fname_genes):
+    global _worker_genes
+    init_worker()
+    (_worker_genes, _) = pickle.load(open(fname_genes, 'rb'))
+    for g in _worker_genes:
+        g.from_sparse()
+
+def _count_sample(fn_bam, options):
+    return count_graph_coverage(_worker_genes, fn_bam, options)
+
 def count_graph_coverage_wrapper(fname_in, fname_out, bam_fnames, options, sample_idx=None, qmode='all'):
 
     (genes, inserted) = pickle.load(open(fname_in, 'rb')) 
@@ -144,6 +158,18 @@ def count_graph_coverage_wrapper(fname_in, fname_out, bam_fnames, options, sampl
     elif options.merge == 'merge_graphs' and qmode == 'single':
         print('\nquantifying merged graph in single mode (first file only) on %s' % options.samples[0])
         counts_tmp = count_graph_coverage(genes, bam_fnames[0], options)
+    elif options.parallel > 1 and options.samples.shape[0] > 1:
+        ### count the samples in parallel; each worker loads the genes once
+        pool = mp.Pool(processes=min(options.parallel, options.samples.shape[0]), initializer=_init_count_worker, initargs=(fname_in,))
+        try:
+            results = [pool.apply_async(_count_sample, args=(bam_fnames[s_idx], options)) for s_idx in range(options.samples.shape[0])]
+            counts_tmp = np.vstack([np.atleast_2d(result.get()) for result in results])
+            pool.close()
+        except BaseException:
+            pool.terminate()
+            raise
+        finally:
+            pool.join()
     else:
         for s_idx in range(options.samples.shape[0]):
             print('\n%i/%i' % (s_idx + 1, options.samples.shape[0]))
@@ -164,13 +190,23 @@ def count_graph_coverage_wrapper(fname_in, fname_out, bam_fnames, options, sampl
             counts['edges'].append(np.c_[tmp[:, 0], tmp[:, np.arange(1, tmp.shape[1], 2)]])
             counts['gene_ids_edges'].append(np.ones((tmp.shape[0], 1), dtype='int') * c)
 
+    ### a graph without any edges (e.g., only single exon genes)
+    if len(counts['edges']) == 0:
+        counts['edges'] = [np.zeros((0, counts_tmp.shape[0] + 1), dtype='int')]
+        counts['gene_ids_edges'] = [np.zeros((0, 1), dtype='int')]
+
     ### write result data to hdf5
     for key in counts:
         counts[key] = np.vstack(counts[key]) if len(counts[key]) > 0 else counts[key]
-    counts['edge_idx'] = counts['edges'][:, 0] if len(counts['edges']) > 0 else np.array([])
-    counts['edges'] = counts['edges'][:, 1:] if len(counts['edges']) > 0 else np.array([])
+    counts['edge_idx'] = counts['edges'][:, 0]
+    counts['edges'] = counts['edges'][:, 1:]
     h5fid = h5py.File(fname_out, 'w')
-    h5fid.create_dataset(name='samples', data=codeUTF8(options.samples))
+    set_file_id(h5fid)
+    if options.merge == 'single':
+        samples = options.samples[[sample_idx]]
+    else:
+        samples = options.samples
+    h5fid.create_dataset(name='samples', data=codeUTF8(samples))
     h5fid['strains'] = h5py.SoftLink('/samples')
     for key in counts:
         if np.issubdtype(counts[key].dtype, np.str_):
@@ -188,6 +224,7 @@ def collect_single_quantification_results(fname_out, sample_idxs, options):
 
         ### write data to hdf5 continuously
         h5fid = h5py.File(fname_out, 'w')
+        set_file_id(h5fid)
         for i, idx in enumerate(sample_idxs):
 
             fname = get_filename('fn_collect_in', options, options.samples[idx])
@@ -234,6 +271,7 @@ def compute_gene_expression(options, fname_genes, fname_count_in, fn_out=None, s
 
     seg_lens = IN['seg_len'][:]
     gene_ids_segs = IN['gene_ids_segs'][:].astype('int')
+    count_gene_names = decodeUTF8(IN['gene_names'][:])
 
     ### no longer assume that the gene_ids_segs are sorted by gene ID
     s_idx = np.argsort(gene_ids_segs[:, 0], kind='mergesort')
@@ -243,7 +281,7 @@ def compute_gene_expression(options, fname_genes, fname_count_in, fn_out=None, s
     ### buffer seg_counts
     cs = IN['segments'].chunks[0] if not IN['segments'].chunks is None else 1  # chunk size
     co = 0 # chunk offset
-    cn = 10000 // cs # chunk number
+    cn = max(1, 10000 // cs) # chunk number
     seg_buffer = IN['segments'][co:(co+(cn*cs)), :]
 
     ### iterate over genes
@@ -253,16 +291,16 @@ def compute_gene_expression(options, fname_genes, fname_count_in, fn_out=None, s
             log_progress(gidx, numgenes)
 
         seg_idx = np.arange(iidx, iidx + genes[gidx].segmentgraph.seg_edges.shape[0])
-        ### do we need a new chunk?
-        if seg_idx.max() >= co+(cn*cs):
+        ### do we need a new chunk? (it has to hold all segments of the gene)
+        if seg_idx.min() < co or seg_idx.max() >= co + seg_buffer.shape[0]:
             co = seg_idx.min()
-            seg_buffer = IN['segments'][co:(co+(cn*cs)), :]
+            seg_buffer = IN['segments'][co:max(co + (cn*cs), seg_idx.max() + 1), :]
 
         gene_idx = gene_ids_segs[seg_idx, 0]
         if len(gene_idx.shape) > 0:
             gene_idx = gene_idx[0]
 
-        assert(decodeUTF8(IN['gene_names'][:][gene_idx]) == genes[gidx].name)
+        assert(count_gene_names[gene_idx] == genes[gidx].name)
         assert(genes[gidx].name == gene_ids[gidx])
 
         if seg_idx.shape[0] > 1:
@@ -314,6 +352,10 @@ def get_size_factors(gene_counts, options, kind='geomean'):
         gmean = np.exp(np.mean(np.log(gene_counts + 1), axis=1))
         for i in range(gene_counts.shape[1]):
             idx = gene_counts[:, i] > 0
+            ### a sample without any counts has no size factor
+            if not np.any(idx):
+                size_factors.append(np.nan)
+                continue
             size_factors.append(np.median(gene_counts[idx, i] / gmean[idx]))
     elif kind == 'tc': # total count
         for i in range(gene_counts.shape[1]):

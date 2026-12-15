@@ -1,6 +1,7 @@
 import gzip
 import h5py
 import os
+import shutil
 import numpy as np
 import glob
 
@@ -190,38 +191,35 @@ def test_end_to_end_single(test_id, case, tmpdir):
     data_dir = os.path.join(os.path.dirname(__file__), 'testcase_{}'.format(test_id), 'data')
     result_dir = os.path.join(os.path.dirname(__file__), 'testcase_{}'.format(test_id), 'results_single_{}'.format(case))
 
-    out_dir = str(tmpdir)
+    ### the --sparse-bam run gets its own output directory (otherwise it would reuse the
+    ### results of the first run) and its own copy of the alignment file, so that the
+    ### sparse files are created by the current version next to it
+    for sparse in [False, True]:
+        out_dir = os.path.join(str(tmpdir), 'sparse' if sparse else 'bam')
+        bam = os.path.join(data_dir, 'align', '{}_1.bam'.format(case))
+        if sparse:
+            os.makedirs(os.path.join(str(tmpdir), 'align'))
+            for suffix in ['', '.bai']:
+                shutil.copy(bam + suffix, os.path.join(str(tmpdir), 'align', os.path.basename(bam) + suffix))
+            bam = os.path.join(str(tmpdir), 'align', os.path.basename(bam))
 
-    my_args = ['spladder',
-               'build',
-               '-a', os.path.join(data_dir, 'annotation_{}.gtf'.format(case)),
-               '-o', out_dir,
-               '-b', os.path.join(data_dir, 'align', '{}_1.bam'.format(case)),
-               '--merge-strat', 'single',
-               '--extract-ase',
-               '-n', '15',
-               '--output-conf-icgc',
-               '-v']
+        my_args = ['spladder',
+                   'build',
+                   '-a', os.path.join(data_dir, 'annotation_{}.gtf'.format(case)),
+                   '-o', out_dir,
+                   '-b', bam,
+                   '--merge-strat', 'single',
+                   '--extract-ase',
+                   '-n', '15',
+                   '--output-conf-icgc',
+                   '-v']
+        if sparse:
+            my_args.append('--sparse-bam')
 
-    spladder.main(my_args)
+        spladder.main(my_args)
 
-    my_args = ['spladder',
-               'build',
-               '-a', os.path.join(data_dir, 'annotation_{}.gtf'.format(case)),
-               '-o', out_dir,
-               '-b', os.path.join(data_dir, 'align', '{}_1.bam'.format(case)),
-               '--merge-strat', 'single',
-               '--extract-ase',
-               '-n', '15',
-               '--output-conf-icgc',
-               '--sparse-bam',
-               '-v']
-
-    spladder.main(my_args)
-
-
-    ### check that files are identical
-    _check_files_spladder(result_dir, out_dir, prefix='{}_1'.format(case))
+        ### check that files are identical
+        _check_files_spladder(result_dir, out_dir, prefix='{}_1'.format(case))
 
 @pytest.mark.parametrize("test_id", [
     'events'
@@ -282,6 +280,18 @@ def test_end_to_end_testing(test_id, tmpdir):
 
     ### check that files are identical
     _check_files_testing(os.path.join(result_dir, 'testing'), os.path.join(out_dir, 'testing'), suffixes=['*.tsv'])
+
+    ### too few mutex_exons events for a dispersion trend: testing must still finish
+    ### (constant fitted dispersion) instead of failing in the trend fit
+    my_args = ['spladder', 'test', '-o', out_dir, '--readlen', '50',
+               '--event-types', 'mutex_exons', '--dpsi', '0.0', '--out-tag', 'mutex',
+               '-a', bamsA, '-b', bamsB]
+    with pytest.warns(UserWarning, match='Too few mutex_exons events'):
+        spladder.main(my_args)
+    with open(os.path.join(out_dir, 'testing_mutex', 'test_results_C3_mutex_exons.tsv')) as fh:
+        rows = [l.rstrip('\n').split('\t') for l in fh][1:]
+    assert len(rows) == 1
+    assert 0 <= float(rows[0][6]) <= 1
     #_check_files_testing(os.path.join(result_dir, 'testing', 'plots'), os.path.join(out_dir, 'testing', 'plots'), suffixes=['*.pdf'])
 
 

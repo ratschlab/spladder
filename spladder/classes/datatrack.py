@@ -3,6 +3,13 @@ import os
 import re
 import numpy as np
 
+
+def _sample_name(fname):
+    """sample name of an alignment / count file, as used by SplAdder build"""
+
+    return re.sub(r'\.([bB][aA][mM]|[cC][rR][aA][mM]|[hH][dD][fF]5|[nN][pP][zZ])$', '', os.path.basename(fname))
+
+
 class DataTrack:
 
     TYPES = ['coverage', 'segments', 'splicegraph', 'event', 'transcript', 'gene']
@@ -16,9 +23,13 @@ class DataTrack:
         self.bam_fnames = []
         self.group_labels = []
         self.event_info = []
+        self.gene_info = []
         ### handle events
         if track_type == 'event':
             self.event_info.extend(data)
+        ### handle genes
+        elif track_type in ['splicegraph', 'transcript', 'gene']:
+            self.gene_info.extend(data)
         else:
             for data_items in data:
                 ### handle any other type of data
@@ -31,12 +42,10 @@ class DataTrack:
                 else:
                     self.bam_fnames.append(np.array(data_items.split(',')))
                 if track_type == 'coverage':
-                    for group in self.bam_fnames:
-                        for fname in group:
-                            if not os.path.isfile(fname):
-                                print('ERROR: Input file %s can not be found\n\n' % fname, file=sys.stderr)
-                                sys.exit(2)
-                    
-                self.samples.append(np.array([re.sub(r'(.[bB][aA][mM]|.[hH][dD][fF]5)$', '', os.path.basename(_)) for _ in self.bam_fnames[-1]]))
+                    for fname in self.bam_fnames[-1]:
+                        if not os.path.isfile(fname):
+                            print('ERROR: Input file %s can not be found\n\n' % fname, file=sys.stderr)
+                            sys.exit(2)
+
+                self.samples.append(np.array([_sample_name(_) for _ in self.bam_fnames[-1]]))
                 self.group_labels.append(label)
-                

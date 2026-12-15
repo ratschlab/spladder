@@ -258,7 +258,7 @@ def quantify_mutex_exons(event, gene, counts_segments, counts_edges):
     return cov
 
 
-def quantify_from_counted_events(event_fn, sample_idx1=None, sample_idx2=None, event_type=None, options=None, out_fn=None, gen_event_ids=False, high_mem=False):
+def quantify_from_counted_events(event_fn, sample_idx1=None, sample_idx2=None, event_type=None, options=None, out_fn=None, high_mem=False):
 
     ### read count_data from event HDF5
     if high_mem:
@@ -274,66 +274,27 @@ def quantify_from_counted_events(event_fn, sample_idx1=None, sample_idx2=None, e
         event_idx = conf_idx.copy()
     event_features = decodeUTF8(IN['event_features'][:])
 
-    ### arrays to collect exon coordinates for length normalization
-    pos0e = []
-    pos1e = []
-
     ### get event features we need to include for counting
     if event_type == 'exon_skip':
         fidx0i = [np.where(event_features == 'e1e3_conf')[0]]
         fidx1i = [np.where(event_features == 'e1e2_conf')[0], np.where(event_features == 'e2e3_conf')[0]] 
-        if options.use_exon_counts:
-            fidx0e = []
-            fidx1e = [np.where(event_features == 'e2_cov')[0]]
-            pos1e = [IN['event_pos'][:, [2, 3]].astype('int')]
     elif event_type == 'intron_retention':
         fidx0i = [np.where(event_features == 'e1e3_conf')[0]]
         fidx1i = []
-        if options.use_exon_counts:
-            fidx0e = []
-            fidx1e = [np.where(event_features == 'e2_cov')[0]]
-            pos1e = [IN['event_pos'][:, [1, 2]].astype('int')]
     elif event_type in ['alt_3prime', 'alt_5prime']:
         fidx0i = [np.where(event_features == 'e1e3_conf')[0]]
         fidx1i = [np.where(event_features == 'e2_conf')[0]]
-        if options.use_exon_counts:
-            fidx0e = []
-            fidx1e = [np.where(event_features == 'e2_cov')[0]]
-            pos1e = [np.zeros((IN['event_pos'].shape[0], 2), dtype='int')]
-            idx = np.where((IN['event_pos'][:, 4] == IN['event_pos'][:, 6]) & (IN['event_pos'][:, 1] < IN['event_pos'][:, 3]))[0]
-            pos1e[0][idx, :] = IN['event_pos'][:, [1, 3]][idx, :].astype('int')
-            idx = np.where((IN['event_pos'][:, 4] == IN['event_pos'][:, 6]) & (IN['event_pos'][:, 1] > IN['event_pos'][:, 3]))[0]
-            pos1e[0][idx, :] = IN['event_pos'][:, [1, 3]][idx, :].astype('int')[:, ::-1]
-            idx = np.where((IN['event_pos'][:, 1] == IN['event_pos'][:, 3]) & (IN['event_pos'][:, 4] < IN['event_pos'][:, 6]))[0]
-            pos1e[0][idx, :] = IN['event_pos'][:, [4, 6]][idx, :].astype('int')
-            idx = np.where((IN['event_pos'][:, 1] == IN['event_pos'][:, 3]) & (IN['event_pos'][:, 4] > IN['event_pos'][:, 6]))[0]
-            pos1e[0][idx, :] = IN['event_pos'][:, [4, 6]][idx, :].astype('int')[:, ::-1]
     elif event_type == 'mult_exon_skip':
         fidx0i = [np.where(event_features == 'e1e3_conf')[0]]
         fidx1i = [np.where(event_features == 'e1e2_conf')[0], np.where(event_features == 'e2e3_conf')[0], np.where(event_features == 'sum_e2_conf')[0]] 
-        tmp_idx = np.where(event_features == 'len_e2')[0]
-        if options.use_exon_counts:
-            fidx0e = []
-            fidx1e = [np.where(event_features == 'e2_cov')[0]]
-            pos1e = [np.c_[np.zeros((IN['event_counts'].shape[2],), dtype='int'), IN['event_counts'][0, tmp_idx, :].astype('int')]]
     elif event_type == 'mutex_exons':
         fidx0i = [np.where(event_features == 'e1e2_conf')[0], np.where(event_features == 'e2e4_conf')[0]]
         fidx1i = [np.where(event_features == 'e1e3_conf')[0], np.where(event_features == 'e3e4_conf')[0]] 
-        if options.use_exon_counts:
-            fidx0e = [np.where(event_features == 'e2_cov')[0]]
-            fidx1e = [np.where(event_features == 'e3_cov')[0]]
-            pos0e = [IN['event_pos'][:, [2, 3]].astype('int')]
-            pos1e = [IN['event_pos'][:, [4, 5]].astype('int')]
     else:
-        raise Error('Event type %s either not known or not implemented for testing yet' % event_type)
+        raise ValueError('Event type %s either not known or not implemented for testing yet' % event_type)
 
     ### init coverage matrix
     cov = [np.zeros((conf_idx.shape[0], sample_idx1.shape[0] + sample_idx2.shape[0]), dtype='float'), np.zeros((conf_idx.shape[0], sample_idx1.shape[0] + sample_idx2.shape[0]), dtype='float')]
-
-    for c in pos0e:
-        assert(np.all((c[:, 1] - c[:, 0]) >= 0))
-    for c in pos1e:
-        assert(np.all((c[:, 1] - c[:, 0]) >= 0))
 
     ### tackle unsorted input
     sidx1 = np.argsort(sample_idx1)
@@ -343,17 +304,6 @@ def quantify_from_counted_events(event_fn, sample_idx1=None, sample_idx2=None, e
     sample_idx1 = sample_idx1[sidx1]
     sample_idx2 = sample_idx2[sidx2]
     idx1_len = sample_idx1.shape[0]
-
-    ### get counts for exon segments
-    if options.use_exon_counts:
-        if options.verbose:
-            print('Collecting exon segment expression values')
-        for f, ff in enumerate(fidx0e):
-            cov[0][:, :idx1_len] += (IN['event_counts'][sample_idx1, ff[0], :][:, conf_idx].T * (pos0e[f][conf_idx, 1].T - pos0e[f][conf_idx, 0])[:, np.newaxis]) / options.readlen
-            cov[0][:, idx1_len:] += (IN['event_counts'][sample_idx2, ff[0], :][:, conf_idx].T * (pos0e[f][conf_idx, 1].T - pos0e[f][conf_idx, 0])[:, np.newaxis]) / options.readlen
-        for f, ff in enumerate(fidx1e):
-            cov[1][:, :idx1_len] += (IN['event_counts'][sample_idx1, ff[0], :][:, conf_idx].T * (pos1e[f][conf_idx, 1].T - pos1e[f][conf_idx, 0])[:, np.newaxis]) / options.readlen
-            cov[1][:, idx1_len:] += (IN['event_counts'][sample_idx2, ff[0], :][:, conf_idx].T * (pos1e[f][conf_idx, 1].T - pos1e[f][conf_idx, 0])[:, np.newaxis]) / options.readlen
 
     ### get counts for introns
     if options.verbose:
@@ -401,11 +351,6 @@ def quantify_from_counted_events(event_fn, sample_idx1=None, sample_idx2=None, e
     if samples[0].endswith('npz'):
         samples = np.array([re.sub(r'.[nN][pP][zZ]$', '', x) for x in samples])
 
-    ### get list of event IDs - we will use these to make event forms unique
-    event_ids = None
-    if gen_event_ids:
-        event_ids = get_event_ids(IN, event_type, conf_idx, options)
-
     ### get gene index
     gene_idx = IN['gene_idx'][:].astype('int')
     ### only keep confident events
@@ -417,124 +362,4 @@ def quantify_from_counted_events(event_fn, sample_idx1=None, sample_idx2=None, e
     cov[0] = np.floor(cov[0])
     cov[1] = np.floor(cov[1])
 
-    return (cov, psi, gene_idx, event_idx, event_ids, samples)
-
-
-def quantify_from_graph(ev, sample_idx=None, event_type=None, options=None, out_fn=None, fn_merge=None):
-
-    if fn_merge is None:
-        if options.validate_sg:
-            fn_merge = get_filename('fn_out_merge_val', options)
-        else:
-            fn_merge = get_filename('fn_out_merge', options)
-
-    genes = pickle.load(open(fn_merge, 'r'))[0]
-    fn_count = fn_merge.replace('pickle', 'count.hdf5')
-
-    ### load count index data from hdf5
-    IN = h5py.File(fn_count, 'r')
-    gene_ids_segs = IN['gene_ids_segs'][:].astype('int')
-    gene_ids_edges = IN['gene_ids_edges'][:].astype('int')
-    if len(gene_ids_segs.shape) > 1:
-        gene_ids_segs = gene_ids_segs[0, :]
-    if len(gene_ids_edges.shape) > 1:
-        gene_ids_edges = gene_ids_edges[0, :]
-
-    ### sort events by gene idx
-    s_idx = np.argsort([x.gene_idx for x in ev])
-    ev = ev[s_idx]
-    old_idx = np.argsort(s_idx)
-
-    ### find gene idx boundaries
-    assert(isequal(gene_ids_segs, np.sort(gene_ids_segs)))
-    assert(isequal(gene_ids_edges, np.sort(gene_ids_edges)))
-
-    tmp, genes_f_idx_segs = np.unique(gene_ids_segs, return_index=True)
-    genes_l_idx_segs = np.r_[genes_f_idx_segs[1:] - 1, gene_ids_segs.shape[0]]
-
-    tmp, genes_f_idx_edges = np.unique(gene_ids_edges, return_index=True)
-    genes_l_idx_edges = np.r_[genes_f_idx_edges[1:] - 1, gene_ids_edges.shape[0]]
-
-    gr_idx_segs = 0
-    gr_idx_edges = 0
-    counts = []
-    for i in range(ev.shape[0]):
-        sys.stdout.write('.')
-        if i % 10 == 0:
-            sys.stdout.write('%i\n' % i)
-        sys.stdout.flush()
-        offset = 0
-        g_idx = ev[i].gene_idx
-
-        while gene_ids_segs[genes_f_idx_segs[gr_idx_segs]] < g_idx:
-            gr_idx_segs += 1
-        assert(gene_ids_segs[genes_f_idx_segs[gr_idx_segs]] == g_idx)
-
-        while gene_ids_edges[genes_f_idx_edges[gr_idx_edges]] < g_idx:
-            gr_idx_edges += 1
-        assert(gene_ids_edges[genes_f_idx_edges[gr_idx_edges]] == g_idx)
-
-        ### laod relevant count data from HDF5
-        segments = IN['segments'][genes_f_idx_segs[gr_idx_segs]:genes_l_idx_segs[gr_idx_segs]+1, sample_idx]
-        seg_pos = IN['seg_pos'][genes_f_idx_segs[gr_idx_segs]:genes_l_idx_segs[gr_idx_segs]+1, sample_idx]
-        edges = IN['edges'][genes_f_idx_edges[gr_idx_edges]:genes_l_idx_edges[gr_idx_edges]+1, sample_idx]
-        edge_idx = IN['edge_idx'][genes_f_idx_edges[gr_idx_edges]:genes_l_idx_edges[gr_idx_edges]+1]
-
-        for s_idx in range(len(sample_idx)):
-            if event_type == 'exon_skip':
-                cov = quantify_exon_skip(ev[i], genes[g_idx - offset], segments[:, s_idx].T,  np.c_[edge_idx, edges[:, s_idx]])
-            elif event_type in ['alt_3prime', 'alt_5prime']:
-                cov = quantify_alt_prime(ev[i], genes[g_idx - offset], segments[:, s_idx].T,  np.c_[edge_idx, edges[:, s_idx]])
-            elif event_type == 'intron_retention':
-                cov = quantify_intron_retention(ev[i], genes[g_idx - offset], segments[:, s_idx].T,  np.c_[edge_idx, edges[:, s_idx]], seg_pos[:, s_idx].T)
-            elif event_type == 'mult_exon_skip':
-                cov = quantify_mult_exon_skip(ev[i], genes[g_idx - offset], segments[:, s_idx].T,  np.c_[edge_idx, edges[:, s_idx]])
-            elif event_type == 'mutex_exons':
-                cov = quantify_mutex_exons(ev[i], genes[g_idx - offset], segments[:, s_idx].T,  np.c_[edge_idx, edges[:, s_idx]])
-
-            if s_idx == 0:
-                counts.append(np.array([cov]))
-            else:
-                counts[-1] = np.r_[counts[-1], np.array([cov])]
-    IN.close()
-    counts = np.dstack(counts)
-
-    ### re-sort by old idx
-    ev = ev[old_idx]
-    counts = counts[:, :, old_idx]
-
-    if out_fn is not None:
-        pickle.dump((ev, counts), open(out_fn, 'w'))
-
-    return (ev, counts)
-
-
-def get_event_ids(IN, event_type, event_idx, options):
-
-    if options.verbose:
-        print('Constructing event IDs')
-    
-    gene_idx = IN['gene_idx'][:].astype('int')
-    gene_chr = IN['gene_chr'][:][gene_idx][event_idx]
-    event_pos = IN['event_pos'][:][event_idx, :].astype('str')
-    if event_type in ['exon_skip', 'mult_exon_skip']:
-        tmp1 = np.c_[gene_chr, event_pos[:, [0, 1, 3, 4]]]
-        tmp2 = np.c_[gene_chr, event_pos]
-    elif event_type == 'intron_retention':
-        tmp1 = np.c_[gene_chr, event_pos[:, [1, 2]]]
-        tmp2 = np.c_[gene_chr, event_pos]
-    elif event_type in ['alt_3prime', 'alt_5prime']:
-        tmp1 = np.c_[gene_chr, event_pos[:, [0, 1, 6, 7]]]
-        tmp2 = np.c_[gene_chr, event_pos[:, [2, 3, 4, 5]]]
-    elif event_type == 'mutex_exons':
-        tmp1 = np.c_[gene_chr, event_pos[:, [0, 1, 3]]]
-        tmp2 = np.c_[gene_chr, event_pos[:, [0, 2, 3]]]
-    else:
-        raise Error('Event type %s either not known or not implemented for testing yet' % event_type)
-
-    event_ids0 = np.array([':'.join(tmp1[i, :]) for i in range(tmp1.shape[0])], dtype='str')
-    event_ids1 = np.array([':'.join(tmp2[i, :]) for i in range(tmp2.shape[0])], dtype='str')
-    del tmp1, tmp2
-            
-    return [event_ids0, event_ids1]
-
+    return (cov, psi, gene_idx, event_idx, samples)
