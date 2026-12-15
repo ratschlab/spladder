@@ -4,7 +4,6 @@ from statsmodels.stats.multitest import multipletests
 import h5py
 import sys
 import os
-import pdb
 import pickle
 import warnings
 import time
@@ -13,7 +12,6 @@ from scipy.optimize import minimize_scalar
 from scipy.special import polygamma
 from scipy.stats import chi2,nbinom,scoreatpercentile
 import numpy.random as npr
-import hashlib
 import glob
 
 from .alt_splice import quantify
@@ -24,7 +22,7 @@ from .viz import diagnose as plot
 
 import multiprocessing as mp
 
-from .helpers import log_progress, decodeUTF8, codeUTF8, init_worker
+from .helpers import log_progress, decodeUTF8, init_worker
 
 
 class TestingSkipped(Exception):

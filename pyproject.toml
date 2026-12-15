@@ -38,6 +38,15 @@ dependencies = { file = ["requirements.txt"] }
 [tool.setuptools.packages.find]
 include = ["spladder*"]
 
+[tool.ruff]
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+# pyflakes checks only (undefined names, unused imports and variables, ...);
+# star imports are used throughout the package
+select = ["E9", "F"]
+ignore = ["F403", "F405"]
+
 [tool.pytest.ini_options]
 addopts = "--ignore=spladder/spladder_test.py"
 

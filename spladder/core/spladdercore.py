@@ -1,6 +1,4 @@
 import sys
-import os
-import numpy as np
 import pickle
 
 from .gen_graphs import gen_graphs 

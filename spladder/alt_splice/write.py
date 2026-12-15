@@ -1,5 +1,4 @@
 import sys
-import os
 import numpy as np
 import h5py
 import gzip
@@ -461,14 +460,11 @@ def write_events_bed(fn_out_bed, events, idx=None):
     for i in idx:
 
         ev = events[i]
-        gene_name = events[i].gene_name[0] ### TODO - why only first?
         start_pos = ev.exons1[0, 0]
         stop_pos = ev.exons1[-1, -1]
 
         ### assert that first isoform is always the shorter one (mutex exons follow genomic order)
         assert ev.event_type == 'mutex_exons' or (np.sum(ev.exons1[:, 1] - ev.exons1[:, 0]) <= np.sum(ev.exons2[:, 1] - ev.exons2[:, 0]))
-
-        name = '%s.%i' % (ev.event_type, ev.id)
 
         block_lens = []
         block_starts = []

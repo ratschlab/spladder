@@ -48,14 +48,8 @@ clean-test: ## remove test and coverage artifacts
 	rm -f .coverage
 	rm -fr htmlcov/
 
-lint: prospector
-lint-all: prospector-all # also tests
-
-prospector:
-	prospector --die-on-tool-error --profile minimal
-
-prospector-all:
-	prospector --die-on-tool-error --profile minimal --test-warnings --doc-warnings minimal
+lint: ## check the code with ruff
+	ruff check spladder tests
 
 test: ## run tests quickly with the default Python
 	pytest

@@ -12,9 +12,7 @@
 
 import sys
 import os
-import numpy as np
 import pickle
-import h5py
 import multiprocessing as mp
 
 from . import settings

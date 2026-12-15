@@ -1,8 +1,6 @@
-import random
 import os
 import sys
 import pickle
-import math
 import glob
 import re
 import numpy as np
@@ -251,10 +249,6 @@ def run_merge(samples, options):
     fn_merge_bams = '%s/spladder/genes_graph_conf%i.merge_bams.pickle' % (options.outdir, options.confidence)
 
     fn_out = '%s/spladder/genes_graph_conf%i.%s.pickle' % (options.outdir , options.confidence, options.merge)
-    if options.validate_sg:
-        fn_out_count = '%s/spladder/genes_graph_conf%i.%s.validated.count.hdf5' % (options.outdir, options.confidence, options.merge)
-    else:
-        fn_out_count = '%s/spladder/genes_graph_conf%i.%s.count.hdf5' % (options.outdir, options.confidence, options.merge)
 
     if not os.path.exists(fn_out):
         if len(options.chunked_merge) > 0:

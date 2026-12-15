@@ -1,6 +1,5 @@
 """ This module contains helper functions to load the data needed for visualization"""
 
-import copy
 import pickle
 import os
 import h5py
