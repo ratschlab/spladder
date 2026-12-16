@@ -272,21 +272,33 @@ following information:
 
 #. *event_id* -- ID of the event
 #. *chrm* -- event location: chromosome/contig
-#. *exon_pos* -- event location: exon position (start-stop:start-stop:...)
-#. *alt_usage* -- list of binary values, indicating alternative usage of each exon (same order as in exon_pos)
+#. *exon_pos* -- event location: the exons of both isoforms of the event, sorted by position
+   (start-stop:start-stop:...)
+#. *alt_usage* -- one binary value per exon, in the same order as in *exon_pos*: 1 if the exon is
+   alternative, i.e. part of only one of the two isoforms, 0 if it is part of both (flanking exons)
 #. *gene_id* -- ID of gene
 #. *gene_name* -- Name of gene
 #. *p_val* -- raw p-value from differential test; ``nan`` if the event was not tested (see
    :ref:`test filters <test_filters>`)
 #. *p_val_adj* -- adjusted p-value from differential test; ``nan`` if the event was not tested.
    Events that were not tested do not count towards the multiple testing correction.
-#. *dPSI* -- delta PSI (absolute difference between mean-PSI of group A and mean-PSI of group B)
-#. *mean_event_count_A* -- mean support for tested splice path in group A
-#. *mean_event_count_B* -- mean support for tested splice path in group B
-#. *log2FC_event_count* -- log2 fold-change of mean support group A vs group B
-#. *mean_gene_exp_A* -- mean gene expression of gene in group A
-#. *mean_gene_exp_B* -- mean gene expression of gene in group B
+#. *dPSI* -- delta PSI: mean PSI of group A minus mean PSI of group B. The ``--dpsi`` filter
+   uses the absolute value.
+#. *mean_event_count_A* -- mean count of the tested isoform over the samples of group A,
+   normalized by the size factors (see below)
+#. *mean_event_count_B* -- the same for group B
+#. *log2FC_event_count* -- log2 fold-change of *mean_event_count* group A vs group B
+#. *mean_gene_exp_A* -- mean gene expression of the gene in group A, normalized by the size factors
+#. *mean_gene_exp_B* -- the same for group B
 #. *log2FC_gene_exp* -- log2 fold-change of gene expression group A vs group B
+
+*Tested isoform.* SplAdder tests the two isoforms of an event separately. The count of an isoform
+is the minimum of the read counts of the junctions that define it. For example, for an exon skip,
+one isoform is counted by the junction e1-e3 and the other by the smaller of the junctions e1-e2
+and e2-e3. For intron retention, only the spliced isoform (junction e1-e3) is counted. If both
+isoforms are tested, the larger of the two p-values is reported, and the event counts in this and
+the extended output are those of that isoform. If only one isoform passes the :ref:`test filters
+<test_filters>`, its p-value and counts are reported.
 
 **Basic test output per gene**
 The file ``test_results_C{C}_{ET}.gene_unique.tsv`` contains essentially the same information as the
@@ -298,13 +310,19 @@ The file ``test_results_extended_C{C}_{ET}.tsv`` contains additional output for 
 and can be used for debugging purposes. The number of columns is variable and depends on the size of
 the input groups used for testing. For the following explanation, we assume that input group A has
 size 2 and input group B has size 3. The first 15 columns are identical to the basic event
-output file. The additional columns are as follows:
+output file. The additional columns are as follows, where the column names contain the sample
+names; all counts are normalized by the size factors:
 
-16. *event_count:group_A_sample1* -- support for tested splice path in group A sample 1
-#. *event_count:group_A_sample2* -- support for tested splice path in group A sample 2
-#. *event_count:group_B_sample1* -- support for tested splice path in group B sample 1
-#. *event_count:group_B_sample2* -- support for tested splice path in group B sample 2
-#. *event_count:group_B_sample3* -- support for tested splice path in group B sample 3
+16. *event_count:<sample A1>* -- count of the tested isoform in group A sample 1
+#. *event_count:<sample A2>* -- count of the tested isoform in group A sample 2
+#. *event_count:<sample B1>* -- count of the tested isoform in group B sample 1
+#. *event_count:<sample B2>* -- count of the tested isoform in group B sample 2
+#. *event_count:<sample B3>* -- count of the tested isoform in group B sample 3
+#. *gene_exp:<sample A1>* -- gene expression in group A sample 1
+#. *gene_exp:<sample A2>* -- gene expression in group A sample 2
+#. *gene_exp:<sample B1>* -- gene expression in group B sample 1
+#. *gene_exp:<sample B2>* -- gene expression in group B sample 2
+#. *gene_exp:<sample B3>* -- gene expression in group B sample 3
 #. *disp_raw* -- raw dispersion estimate for the tested event
 #. *disp_adj* -- corrected dispersion estimate for the tested event
 
