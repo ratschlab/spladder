@@ -2,7 +2,6 @@ bump-my-version>=1.0
 build>=1.2
 twine>=6.0
 flake8==3.5.0
-tox==3.7.0
 coverage==4.5.1
 Sphinx==1.8.5
 pytest==4.3.1
