@@ -13,7 +13,7 @@ differential analysis.
 Dependencies and Installation
 ------------------------------------
 
-SplAdder relies on Python3 and requires only few standard packages. A complete list of dependencies can be found in [requirements.txt](requirements.txt)
+SplAdder requires Python 3.11 or newer and only few standard packages. A complete list of dependencies can be found in [requirements.txt](requirements.txt)
 
 We recommend using a python package manager such as anaconda to organize dependencies.
 
