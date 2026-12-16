@@ -1,8 +1,6 @@
 import numpy as np
-import pickle
 import h5py
 import sys
-import os
 
 if __package__ is None:
     __package__ = 'modules.alt_splice'

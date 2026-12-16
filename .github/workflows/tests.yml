@@ -38,3 +38,25 @@ jobs:
           python -m pip list
       - name: Test
         run: python -m pytest -p no:cacheprovider
+
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: python -m pip install ruff
+      - run: ruff check --output-format github spladder tests
+
+  docs:
+    name: Docs (Sphinx)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r docs/requirements.txt
+      - run: python -m sphinx -W -b html docs/source "$RUNNER_TEMP/html"

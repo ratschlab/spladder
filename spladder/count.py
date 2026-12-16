@@ -2,7 +2,6 @@
 #    __package__ ='modules'
 
 import pickle
-import math
 import multiprocessing as mp
 import h5py
 import numpy as np

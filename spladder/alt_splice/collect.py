@@ -62,8 +62,6 @@ def collect_events(options):
         alt_end_3prime_pos = []
         mutex_exons_pos = []
 
-        sample = options.samples[i]
-
         if options.merge == 'single':
             genes_fnames = '%s/spladder/genes_graph_conf%i.%s.pickle' % (options.outdir, options.confidence, options.samples[i])
         else:

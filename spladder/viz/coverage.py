@@ -9,7 +9,6 @@ import re
 import sys
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
-import matplotlib.lines as mlines
 import math
 
 from .highlight import *

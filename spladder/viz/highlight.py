@@ -1,4 +1,3 @@
-import sys
 import matplotlib.patches as patches
 
 def highlight_x(ax, highlight_range, highlight_color='magenta', label=None):

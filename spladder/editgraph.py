@@ -1,6 +1,5 @@
 import numpy as np
 import scipy.sparse.linalg
-import pdb
 
 if __package__ is None:
     __package__ = 'modules'
@@ -247,7 +246,6 @@ def insert_intron_edges(genes, bam_fnames, options):
     print_intermediates = False
 
     strands = ['+', '-']
-    P = []
     both_missing = [0, 0]
     one_missing = [0, 0]
     multi = 0
@@ -609,7 +607,7 @@ def insert_intron_edges(genes, bam_fnames, options):
     if print_intermediates:
         print('one missing: %s' % str(one_missing), file=fd_log)
         print('multi: %s' % str(multi), file=fd_log)
-        print('num_unused_introns: $i' % np.sum(num_unused_introns), file=fd_log)
+        print('num_unused_introns: %i' % np.sum(num_unused_introns), file=fd_log)
 
     if fd_log != sys.stdout:
         fd_log.close()
