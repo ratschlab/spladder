@@ -1,6 +1,6 @@
 import numpy as np
 import statsmodels.api as sm
-import statsmodels.sandbox as sms
+from statsmodels.stats.multitest import multipletests
 import h5py
 import sys
 import os
@@ -486,7 +486,7 @@ def adj_pval(pvals, options):
     if not np.any(idx):
         return pvals_adj
 
-    mtc = sms.stats.multicomp.multipletests(pvals[idx], alpha=0.1, method=method, returnsorted=False)
+    mtc = multipletests(pvals[idx], alpha=0.1, method=method, returnsorted=False)
 
     pvals_adj[idx] = mtc[1]
 
