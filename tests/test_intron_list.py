@@ -2,7 +2,6 @@ import os
 
 import numpy as np
 import pysam
-import pytest
 
 from spladder import settings
 from spladder.classes.gene import Gene

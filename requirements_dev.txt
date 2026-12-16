@@ -1,8 +1,7 @@
-bumpversion==0.5.3
-flake8==3.5.0
-tox==3.7.0
-coverage==4.5.1
-Sphinx==1.8.5
-pytest==4.3.1
-prospector[with_vulture]==1.1.6.2
-
+-r docs/requirements.txt
+bump-my-version>=1.0
+build>=1.2
+twine>=6.0
+ruff>=0.15
+pytest>=9.0
+coverage>=7.0

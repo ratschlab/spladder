@@ -1,8 +1,8 @@
-numpy>=1.26
-numba>=0.59.0
-matplotlib>=3.7
+numpy>=2.0
+numba>=0.60.0
+matplotlib>=3.8.4
 scipy>=1.13
 intervaltree>=3.0.0
-h5py>=2.2
+h5py>=3.11
 pysam>=0.22.0
-statsmodels>=0.14.0
+statsmodels>=0.14.6

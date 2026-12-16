@@ -1,0 +1,62 @@
+name: Tests
+
+on:
+  push:
+    branches: [master, development]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Python ${{ matrix.python }}${{ matrix.minimum && ', minimum versions' || '' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14"]
+        minimum: [false]
+        include:
+          # the lower bounds of requirements.txt, on the oldest supported Python
+          - python: "3.11"
+            minimum: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Pin the minimum versions
+        if: matrix.minimum
+        run: sed 's/>=/==/' requirements.txt > "$RUNNER_TEMP/constraints.txt"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f "$RUNNER_TEMP/constraints.txt" ]; then
+            python -m pip install -c "$RUNNER_TEMP/constraints.txt" . pytest
+          else
+            python -m pip install . pytest
+          fi
+          python -m pip list
+      - name: Test
+        run: python -m pytest -p no:cacheprovider
+
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: python -m pip install ruff
+      - run: ruff check --output-format github spladder tests
+
+  docs:
+    name: Docs (Sphinx)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r docs/requirements.txt
+      - run: python -m sphinx -W -b html docs/source "$RUNNER_TEMP/html"

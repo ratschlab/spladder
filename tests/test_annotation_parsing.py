@@ -1,6 +1,4 @@
-import os
 import types
-import warnings
 
 import numpy as np
 import pysam

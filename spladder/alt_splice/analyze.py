@@ -1,4 +1,3 @@
-import sys
 import os
 import numpy as np
 import pickle
@@ -87,7 +86,6 @@ def analyze_events(event_type, bam_fnames, options, sample_idx=None):
     if not os.path.exists(fn_out_count):
 
         events_all = pickle.load(open(fn_out, 'rb'))
-        events_all_samples = options.samples
 
         ### handle case where we did not find any event of this type
         if np.sum([x.event_type == event_type for x in events_all]) == 0:
