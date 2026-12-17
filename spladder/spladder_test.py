@@ -85,7 +85,25 @@ def _get_gene_expression(options, fname_exp_hdf5, sample_subset=None):
     return (gene_counts[:, sample_idx], samples[sample_idx], sample_idx, gene_ids, gene_symbols)
 
 
-def estimate_dispersion_chunk(gene_counts, matrix, sf, options, idx, log=False):
+def coverage_filter(counts, sf, n_a, options):
+    """Select the event isoforms with enough junction coverage for testing.
+
+    counts holds the junction counts of one isoform per row, the first n_a
+    columns are group A, the remaining ones group B; sf are the matching size
+    factors. An isoform passes if, in at least one of the two groups, the
+    fraction of samples with a count of at most 1 is not larger than
+    options.max_0_frac, and if the sum of its size factor normalized counts
+    over all samples is at least options.min_count."""
+
+    near_zero = counts <= 1
+    keep = ((np.mean(near_zero[:, :n_a], axis=1) <= options.max_0_frac) |
+            (np.mean(near_zero[:, n_a:], axis=1) <= options.max_0_frac))
+    keep &= (np.sum(counts / sf, axis=1) >= options.min_count)
+
+    return keep
+
+
+def estimate_dispersion_chunk(gene_counts, matrix, sf, options, idx, est_idx, log=False):
 
     disp_raw = np.empty((idx.shape[0], 1), dtype='float')
     disp_raw.fill(np.nan)
@@ -97,10 +115,13 @@ def estimate_dispersion_chunk(gene_counts, matrix, sf, options, idx, log=False):
         if log:
             log_progress(i, idx.shape[0])
 
+        ### only isoforms that pass the coverage filter are estimated; an
+        ### isoform without any junction count cannot be fitted
+        if not est_idx[i]:
+            continue
         disp = 0.1
         resp = gene_counts[i, :].astype('int')
-
-        if sum(resp / sf) < options.min_count or np.mean(resp == 0) > 0.6:
+        if np.all(resp[:int(resp.shape[0] / 2)] == 0):
             continue
 
         for j in range(10):
@@ -130,7 +151,7 @@ def estimate_dispersion_chunk(gene_counts, matrix, sf, options, idx, log=False):
     return (disp_raw, disp_raw_conv, idx)
 
 
-def estimate_dispersion(gene_counts, matrix, sf, options, event_type):
+def estimate_dispersion(gene_counts, matrix, sf, options, event_type, est_idx):
 
     if options.verbose:
         print('Estimating raw dispersions')
@@ -145,7 +166,7 @@ def estimate_dispersion(gene_counts, matrix, sf, options, event_type):
         idx_chunks = [np.arange(x, min(x + binsize, gene_counts.shape[0])) for x in range(0, gene_counts.shape[0], binsize)]
 
         try:
-            result = [pool.apply_async(estimate_dispersion_chunk, args=(gene_counts[idx, :], matrix, sf, options, idx,)) for idx in idx_chunks]
+            result = [pool.apply_async(estimate_dispersion_chunk, args=(gene_counts[idx, :], matrix, sf, options, idx, est_idx[idx])) for idx in idx_chunks]
             res_cnt = 0
             while result:
                 tmp = result.pop(0).get()
@@ -166,7 +187,7 @@ def estimate_dispersion(gene_counts, matrix, sf, options, event_type):
             pool.join()
             sys.exit(1)
     else:
-        (disp_raw, disp_raw_conv, _) = estimate_dispersion_chunk(gene_counts, matrix, sf, options, np.arange(gene_counts.shape[0]), log=options.verbose)
+        (disp_raw, disp_raw_conv, _) = estimate_dispersion_chunk(gene_counts, matrix, sf, options, np.arange(gene_counts.shape[0]), est_idx, log=options.verbose)
 
     if np.sum(disp_raw_conv) == 0:
         raise TestingSkipped('none of the %i %s event isoforms has a converged dispersion estimate (events with too few counts are not estimated)' % (gene_counts.shape[0], event_type))
@@ -390,9 +411,6 @@ def test_count_chunk(gene_counts, disp_adj, sf, dmatrix0, dmatrix1, options, tes
             continue
 
         response = gene_counts[i, :].astype('int')
-
-        if np.sum(response[:int(response.shape[0] / 2)] == 0) > options.max_0_frac * response.shape[0] / 2:
-            continue
         modNB0 = sm.GLM(response, dmatrix0, family=sm.families.NegativeBinomial(alpha=disp_adj[i]), offset=np.log(sf))
         modNB1 = sm.GLM(response, dmatrix1, family=sm.families.NegativeBinomial(alpha=disp_adj[i]), offset=np.log(sf))
         try:
@@ -502,10 +520,16 @@ def calculate_varPrior(disp_raw, disp_fitted, idx, varLogDispSamp):
     return max(varPrior, 0.1)
 
 
-def run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx):
+def run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx, est_idx=None):
+    """test_idx selects the isoforms to test, est_idx the ones to estimate a
+    dispersion for (default: test_idx); isoforms that pass the coverage filter
+    but not the dPSI filter still help to fit the dispersion trend"""
+
+    if est_idx is None:
+        est_idx = test_idx
 
     ### estimate dispersion
-    (disp_raw, disp_raw_conv) = estimate_dispersion(cov, dmatrix1, sf, options, event_type)
+    (disp_raw, disp_raw_conv) = estimate_dispersion(cov, dmatrix1, sf, options, event_type, est_idx)
 
     ### fit dispersion
     (disp_fitted, Lambda, disp_idx) = fit_dispersion(cov, disp_raw, disp_raw_conv[:, 0][:, np.newaxis], sf, options, dmatrix1, event_type)
@@ -692,11 +716,9 @@ def spladder_test(options):
         ### map gene expression to event order
         curr_gene_counts = gene_counts[gene_idx, :]
 
-        ### filter for min expression
-        k_idx1 = ((np.mean(cov[0][:, idx1.shape[0]:] <= 1, axis=1) <= options.max_0_frac) | \
-                  (np.mean(cov[0][:, :idx1.shape[0]] <= 1, axis=1) <= options.max_0_frac))
-        k_idx2 = ((np.mean(cov[1][:, idx1.shape[0]:] <= 1, axis=1) <= options.max_0_frac) | \
-                  (np.mean(cov[1][:, :idx1.shape[0]] <= 1, axis=1) <= options.max_0_frac))
+        ### filter for junction coverage (zero fraction and min count)
+        k_idx1 = coverage_filter(cov[0], sf_ev, idx1.shape[0], options)
+        k_idx2 = coverage_filter(cov[1], sf_ev, idx1.shape[0], options)
 
         ### compute delta PSI
         naidx = np.all(np.isnan(psi[:, :idx1.shape[0]]), axis=1) | \
@@ -726,6 +748,7 @@ def spladder_test(options):
         cov[1] = np.around(np.hstack([cov[1], curr_gene_counts + 0.5]))
         cov = np.vstack(cov)
         test_idx = np.r_[k_idx1, k_idx2]
+        est_idx = test_idx.copy()
 
         tidx = np.arange(idx1.shape[0])
 
@@ -767,7 +790,7 @@ def spladder_test(options):
 
         ### run testing
         try:
-            (pvals, cov_used, disp_raw_used, disp_adj_used) = run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx)
+            (pvals, cov_used, disp_raw_used, disp_adj_used) = run_testing(cov, dmatrix0, dmatrix1, sf, options, event_type, test_idx, est_idx)
         except TestingSkipped as e:
             print('SKIPPING: %s events cannot be tested: %s\n' % (event_type, e), file=sys.stderr)
             continue
