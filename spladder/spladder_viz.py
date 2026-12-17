@@ -5,6 +5,7 @@ import re
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+import matplotlib.colors
 plt.style.use('seaborn-v0_8-whitegrid')
 import matplotlib.gridspec as gridspec
 import numpy as np
@@ -216,12 +217,37 @@ def _load_size_factors(options):
 
     return sf, samples
 
+def _check_plot_options(options):
+    """stop with an error message for invalid figure size, colour or subsample options"""
+
+    for name, value in [('--width', options.fig_width), ('--track-height', options.track_height)]:
+        if value <= 0:
+            sys.stderr.write('ERROR: %s must be positive (given: %s)\n' % (name, value))
+            sys.exit(1)
+    for color in (options.colors or []):
+        if not matplotlib.colors.is_color_like(color):
+            sys.stderr.write("ERROR: --colors: '%s' is not a valid colour (use a matplotlib colour name or a hex code such as '#1f77b4')\n" % color)
+            sys.exit(1)
+    if options.subsample < 0:
+        sys.stderr.write('ERROR: --subsample must be 0 (all files) or positive (given: %i)\n' % options.subsample)
+        sys.exit(1)
+
+
+def _group_colors(colors=None):
+    """colours of the sample groups: the given ones, or the colours of the tab10 colour map in order"""
+
+    if colors:
+        return list(colors)
+    return [plt.get_cmap('tab10')(i) for i in range(10)]
+
+
 def spladder_viz(options):
 
     """Main visualization code"""
 
     ### parse parameters from options object
     options = settings.parse_args(options, identity='viz')
+    _check_plot_options(options)
 
     ### create plot directory if it does not exist yet
     dirname = options.outdir if options.testdir == '-' else options.testdir
@@ -239,9 +265,8 @@ def spladder_viz(options):
     ### load gene information
     all_gene_names = get_gene_names(options.outdir, options.confidence, options.merge, options.validate_sg, options.verbose)
 
-    ### set color maps
-    cmap_cov = plt.get_cmap('tab10')
-    cmap_edg = plt.get_cmap('tab10')
+    ### colours of the sample groups in coverage and segments tracks
+    group_colors = _group_colors(options.colors)
 
     ### Data Range
     RangeData = namedtuple('RangeData', ['chr', 'start', 'stop'])
@@ -312,7 +337,7 @@ def spladder_viz(options):
 
         ### set up figure and layout
         gs = gridspec.GridSpec(len(data_tracks), 1, hspace=0.05)
-        fig = plt.figure(figsize = (15, 3 * len(data_tracks)), dpi=200)
+        fig = plt.figure(figsize=(options.fig_width, options.track_height * len(data_tracks)), dpi=200)
 
         axes = []
         size_factors = None
@@ -362,23 +387,21 @@ def spladder_viz(options):
                 if size_factors is None:
                     size_factors, sf_samples = _load_size_factors(options)
                 ax = _add_ax(axes, fig, gs)
-                min_sample_size = 5 ### TODO make that an option
                 caxes = []
                 labels = []
-                norm = plt.Normalize(0, len(data_track.bam_fnames))
                 for g, bam_group in enumerate(data_track.bam_fnames):
                     label = 'group %i' % (g + 1) if len(data_track.group_labels[g]) == 0 else data_track.group_labels[g]
                     caxes.append(cov_from_bam(plotchrm[0],
                                               plotrange[0],
                                               plotrange[1],
                                               bam_group,
-                                              subsample=min_sample_size,
+                                              subsample=options.subsample,
                                               ax=ax,
                                               intron_cnt=True,
                                               log=options.log,
                                               xlim=plotrange,
-                                              color_cov=cmap_cov(norm(g)),
-                                              color_intron_edge= cmap_edg(norm(g)),
+                                              color_cov=group_colors[g % len(group_colors)],
+                                              color_intron_edge=group_colors[g % len(group_colors)],
                                               grid=True,
                                               min_intron_cnt=options.mincount,
                                               return_legend_handle=True,
@@ -417,7 +440,7 @@ def spladder_viz(options):
                             seg_sample_idx.append(idx)
                             seg_labels.append('group %i' % (t + 1) if len(data_track.group_labels[t]) == 0 else data_track.group_labels[t])
                     _genes[g].from_sparse()
-                    cov_from_segments(_genes[g], segments, edges, edge_idx, size_factors, ax, xlim=plotrange, log=options.log, grid=True, order='C', sample_idx=seg_sample_idx, labels=(seg_labels if g == 0 else None))
+                    cov_from_segments(_genes[g], segments, edges, edge_idx, size_factors, ax, xlim=plotrange, log=options.log, grid=True, order='C', sample_idx=seg_sample_idx, labels=(seg_labels if g == 0 else None), colors=group_colors)
                     _genes[g].to_sparse()
                 ax.get_yaxis().set_label_coords(1.02,0.5)
                 ax.set_ylabel('segment counts')

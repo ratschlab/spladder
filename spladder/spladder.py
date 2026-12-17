@@ -155,6 +155,10 @@ def parse_options(argv):
     output_viz.add_argument('-m', '--mincount', dest='mincount', metavar='INT', type=int, help='minimum count of introns to be displayed in coverage plot [0]', default=0)
     output_viz.add_argument('-f', '--format', dest='format', metavar='STR', help='plot file format [pdf, png, d3]', default='pdf')
     output_viz.add_argument('-l', '--log', dest='log', action='store_true', help='plot coverage information in log scale [off]', default=False)
+    output_viz.add_argument('--width', dest='fig_width', metavar='FLOAT', type=float, help='width of the plot in inches [15]', default=15.)
+    output_viz.add_argument('--track-height', dest='track_height', metavar='FLOAT', type=float, help='height of each track in inches [3]', default=3.)
+    output_viz.add_argument('--colors', dest='colors', metavar='COLOR', nargs='+', help='colours of the sample groups in coverage and segments tracks, as matplotlib colour names or hex codes (e.g. red \'#1f77b4\'); reused if there are more groups than colours [matplotlib tab10 colours]', default=None)
+    output_viz.add_argument('--subsample', dest='subsample', metavar='INT', type=int, help='coverage tracks: maximum number of alignment files read per group, chosen randomly with a fixed seed; 0 reads all files [5]', default=5)
     output_viz.add_argument('--reference', dest='ref_genome', metavar='FILE', help='reference genome (only needed for coverage tracks from CRAM files)', default='')
 
     general_viz = parser_viz.add_argument_group('GENERAL')
