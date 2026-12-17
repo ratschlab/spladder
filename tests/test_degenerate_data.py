@@ -71,4 +71,4 @@ def test_fit_dispersion_with_too_few_events(n_conv):
 def test_estimate_dispersion_without_any_estimate_skips_event_type():
     counts = np.zeros((4, 4 * N_PER_GROUP))
     with pytest.raises(st.TestingSkipped):
-        st.estimate_dispersion(counts, _dmatrix1(), np.ones(counts.shape[1]), _options(), 'mutex_exons')
+        st.estimate_dispersion(counts, _dmatrix1(), np.ones(counts.shape[1]), _options(), 'mutex_exons', np.ones(4, dtype='bool'))

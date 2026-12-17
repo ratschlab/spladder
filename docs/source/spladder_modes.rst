@@ -534,22 +534,29 @@ Each event is tested through its two isoforms. For each isoform, the count vecto
 junction counts of that isoform in all samples of both groups, followed by the expression counts of
 the gene in the same samples. Before and during testing, the following filters apply, in this order:
 
-#. **Coverage** (``--max-zero-frac``): an isoform passes if, in at least one of the two groups, the
-   fraction of samples with a junction count of at most 1 is not larger than ``--max-zero-frac``.
-   Events where neither isoform passes are removed and do not appear in the output.
+#. **Coverage** (``--max-zero-frac``, ``--min-count``): both criteria use the junction counts of
+   the isoform only. An isoform passes if, in at least one of the two groups, the fraction of
+   samples with a junction count of at most 1 is not larger than ``--max-zero-frac``, and if the
+   sum of its size-factor normalized junction counts over all samples is at least ``--min-count``.
+   Only isoforms that pass get a dispersion estimate. Events where neither isoform passes are
+   removed and do not appear in the output.
 #. **Delta PSI** (``--dpsi``): events with an absolute difference of mean PSI between the groups
-   smaller than ``--dpsi`` are not tested.
-#. **Dispersion estimation** (``--min-count``): an isoform is not used if the sum of its
-   size-factor normalized counts over all samples is smaller than ``--min-count``, or if more than
-   60% of its values are 0. Both criteria are computed over the whole count vector, that is,
-   junction counts *and* gene expression counts together.
-#. **Zero counts at test time** (``--max-zero-frac``): an isoform is not tested if the number of
-   samples with a junction count of 0, pooled over both groups, is larger than ``--max-zero-frac``
-   times the number of samples.
+   smaller than ``--dpsi`` are not tested. Their isoforms are still used to fit the dispersion
+   trend.
 
-An event is tested if at least one of its isoforms passes all filters. If both isoforms are tested,
+Because the coverage filter only needs one group to be covered, events that are switched on in one
+group and off in the other are tested.
+
+An event is tested if at least one of its isoforms passes both filters. If both isoforms are tested,
 the larger of the two p-values is reported. Events that pass the coverage filter but are not tested
 are reported with p-value ``nan`` and are not counted in the multiple testing correction.
+
+.. note::
+   Before version 3.3.0, ``--min-count`` and an additional limit of 60% zero values were computed
+   over junction and gene expression counts together, which in practice removed almost no
+   isoforms, and an additional test-time filter removed isoforms whose junction count was 0 in
+   more than ``--max-zero-frac`` of all samples, pooled over both groups. This second filter
+   excluded many events that are switched on in only one group.
 
 Few events or samples without counts
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

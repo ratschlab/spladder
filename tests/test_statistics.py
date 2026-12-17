@@ -150,3 +150,72 @@ def test_mult_exon_skip_inner_count_averages_over_inner_introns():
     assert info[7] == 10 and info[8] == 2
     ### average over the one inner intron is 10 and meets the threshold
     assert verified[3] == 1
+
+
+def _on_off_response(n_a, n_b):
+    """isoform expressed in group A only, same gene expression everywhere"""
+    rs = npr.RandomState(3)
+    ev = np.r_[rs.poisson(100, size=n_a), np.zeros(n_b)]
+    ge = np.full(n_a + n_b, 5000)
+    return np.r_[ev, ge].astype('float')[np.newaxis, :]
+
+
+def _design_unbalanced(n_a, n_b):
+    n = n_a + n_b
+    dmatrix1 = np.zeros((2 * n, 4), dtype='int')
+    dmatrix1[:, 0] = 1
+    dmatrix1[:n_a, 1] = 1
+    dmatrix1[:n_a, 2] = 1
+    dmatrix1[n:n + n_a, 2] = 1
+    dmatrix1[n:, 3] = 1
+    return dmatrix1[:, [0, 2, 3]], dmatrix1
+
+
+def test_on_off_event_passes_coverage_filter():
+    ### no reads at all in the larger group B, covered in group A
+    response = _on_off_response(5, 20)
+    junction = response[:, :25]
+    assert st.coverage_filter(junction, np.ones(25), 5, _options())[0]
+
+
+def test_on_off_event_with_unequal_groups_is_tested():
+    dmatrix0, dmatrix1 = _design_unbalanced(5, 20)
+    response = _on_off_response(5, 20)
+    pval, _ = st.test_count_chunk(response, np.array([[0.1]]), np.ones(response.shape[1]), dmatrix0, dmatrix1,
+                                  _options(), np.array([True]), np.arange(1))
+
+    assert not np.isnan(pval[0, 0])
+    assert pval[0, 0] < 1e-10
+
+
+def test_coverage_filter_min_count_uses_junction_counts_only():
+    ### 2-3 reads per sample in group A pass the zero filter, but 12 reads in total
+    ### over 10 samples stay below min_count=20; gene expression does not count
+    junction = np.array([[2, 3, 2, 3, 2, 0, 0, 0, 0, 0]], dtype='float')
+    assert not st.coverage_filter(junction, np.ones(10), N_PER_GROUP, _options(min_count=20))[0]
+    assert st.coverage_filter(junction, np.ones(10), N_PER_GROUP, _options(min_count=10))[0]
+
+
+def test_coverage_filter_min_count_uses_size_factor_normalized_counts():
+    junction = np.array([[2, 3, 2, 3, 2, 0, 0, 0, 0, 0]], dtype='float')
+    sf = np.full(10, 0.5)
+    assert st.coverage_filter(junction, sf, N_PER_GROUP, _options(min_count=20))[0]
+
+
+def test_coverage_filter_zero_fraction_per_group():
+    ### counts <= 1 count as zero; 3 of 5 samples in both groups is above max_0_frac=0.5
+    junction = np.array([[0, 1, 1, 50, 50, 1, 0, 0, 50, 50],
+                         [0, 1, 50, 50, 50, 1, 0, 0, 50, 50]], dtype='float')
+    keep = st.coverage_filter(junction, np.ones(10), N_PER_GROUP, _options(min_count=0))
+    assert list(keep) == [False, True]
+
+
+def test_dispersion_only_estimated_for_selected_isoforms():
+    cov = _counts(30)
+    _, dmatrix1 = _design()
+    est_idx = np.ones(30, dtype='bool')
+    est_idx[:4] = False
+    disp_raw, _ = st.estimate_dispersion(cov, dmatrix1, np.ones(cov.shape[1]), _options(), 'exon_skip', est_idx)
+
+    assert np.all(np.isnan(disp_raw[:4]))
+    assert not np.any(np.isnan(disp_raw[4:]))
