@@ -6,6 +6,19 @@ import matplotlib.gridspec as gridspec
 import numpy as np
 import re
 
+def _group_columns(matrix):
+    """column indices of the event counts of groups A and B and of the gene
+    expression of groups A and B, from the design matrix of the test
+    (columns: intercept, group A event, group A, gene expression)"""
+
+    m = np.asarray(matrix).astype(bool)
+    idxa = np.where(m[:, 1] & ~m[:, 3])[0]
+    idxb = np.where(~m[:, 1] & ~m[:, 3])[0]
+    idxga = np.where(m[:, 2] & m[:, 3])[0]
+    idxgb = np.where(~m[:, 2] & m[:, 3])[0]
+    return (idxa, idxb, idxga, idxgb)
+
+
 def mean_variance_plot(counts, disp, matrix, figtitle, filename, options):
 
     ### generate 
@@ -13,10 +26,7 @@ def mean_variance_plot(counts, disp, matrix, figtitle, filename, options):
     fig.suptitle(figtitle, fontsize=12)
     gs = gridspec.GridSpec(2, 2)
     idx = np.where(~np.isnan(disp))[0]
-    idxa = np.where(matrix[:, 1] & ~matrix[:, 3])[0]
-    idxb = np.where(~matrix[:, 1] & ~matrix[:, 3])[0]
-    idxga = np.where(matrix[:, 2] & matrix[:, 3])[0]
-    idxgb = np.where(~matrix[:, 2] & matrix[:, 3])[0]
+    (idxa, idxb, idxga, idxgb) = _group_columns(matrix)
 
     ax = fig.add_subplot(gs[0, 0])
     ax.plot(np.mean(np.log10(counts[:, idxa] + 0.5), axis=1)[idx], np.sqrt(disp[idx]), 'bo', alpha=0.3, markeredgecolor='none')
@@ -97,10 +107,7 @@ def count_histogram(counts, matrix, figtitle, filename, options):
     fig = plt.figure(figsize=(15, 10), dpi=300)
     fig.suptitle(figtitle, fontsize=12)
     gs = gridspec.GridSpec(2, 2)
-    idxa = np.where(matrix[:, 1] & ~matrix[:, 3])[0]
-    idxb = np.where(~matrix[:, 1] & ~matrix[:, 3])[0]
-    idxga = np.where(matrix[:, 2] & matrix[:, 3])[0]
-    idxgb = np.where(~matrix[:, 2] & matrix[:, 3])[0]
+    (idxa, idxb, idxga, idxgb) = _group_columns(matrix)
 
     ax = fig.add_subplot(gs[0, 0])
     ax.hist(counts[:, idxa].ravel(), 50, facecolor='blue', alpha=0.7)
