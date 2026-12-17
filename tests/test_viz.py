@@ -238,3 +238,98 @@ def test_label_outside_range_does_not_enlarge_figure(tmp_path):
     from PIL import Image
     w, h = Image.open(fn).size
     assert w < 1000 and h < 1000
+
+
+### figure size, colours and subsampling (#52, #133)
+
+def _record_figsize(monkeypatch):
+    sizes = []
+    orig = plt.savefig
+    def _wrapped(*args, **kwargs):
+        sizes.append(tuple(plt.gcf().get_size_inches()))
+        return orig(*args, **kwargs)
+    monkeypatch.setattr(plt, 'savefig', _wrapped)
+    return sizes
+
+
+def _record_coverage(monkeypatch):
+    called = []
+    orig = spladder_viz.cov_from_bam
+    def _wrapped(*args, **kwargs):
+        called.append(kwargs)
+        return orig(*args, **kwargs)
+    monkeypatch.setattr(spladder_viz, 'cov_from_bam', _wrapped)
+    return called
+
+
+def _two_groups():
+    return ['A:%s,%s' % (_bam(1), _bam(2)), '%s,%s' % (_bam(3), _bam(4))]
+
+
+def test_figure_size_default(run_dir, monkeypatch):
+    sizes = _record_figsize(monkeypatch)
+    _viz(run_dir, 'size_default', ['--range', 'gene', 'MSTRG.1', '--track', 'splicegraph', '--track', 'segments'])
+    assert sizes == [(15, 6)]
+
+
+def test_figure_size_options(run_dir, monkeypatch):
+    sizes = _record_figsize(monkeypatch)
+    _viz(run_dir, 'size', ['--range', 'gene', 'MSTRG.1', '--track', 'splicegraph', '--track', 'segments',
+                           '--width', '8', '--track-height', '2.5'])
+    assert sizes == [(8, 5)]
+
+
+@pytest.mark.parametrize('args', [['--width', '0'], ['--track-height', '-1']])
+def test_figure_size_must_be_positive(run_dir, args, capsys):
+    with pytest.raises(SystemExit):
+        _viz(run_dir, 'x', ['--range', 'gene', 'MSTRG.1', '--track', 'splicegraph'] + args)
+    assert 'must be positive' in capsys.readouterr().err
+
+
+def test_coverage_default_colours_are_distinct(run_dir, monkeypatch):
+    called = _record_coverage(monkeypatch)
+    _viz(run_dir, 'cov_default', ['--range', 'gene', 'MSTRG.1', '--track', 'coverage'] + _two_groups())
+    tab10 = plt.get_cmap('tab10')
+    assert [matplotlib.colors.to_rgba(k['color_cov']) for k in called] == [tab10(0), tab10(1)]
+    assert [k['subsample'] for k in called] == [5, 5]
+
+
+def test_coverage_colours_and_subsample_options(run_dir, monkeypatch):
+    called = _record_coverage(monkeypatch)
+    _viz(run_dir, 'cov_opts', ['--range', 'gene', 'MSTRG.1', '--track', 'coverage'] + _two_groups() +
+         ['--colors', 'red', '#00aa00', '--subsample', '0'])
+    to_rgba = matplotlib.colors.to_rgba
+    assert [to_rgba(k['color_cov']) for k in called] == [to_rgba('red'), to_rgba('#00aa00')]
+    assert [to_rgba(k['color_intron_edge']) for k in called] == [to_rgba('red'), to_rgba('#00aa00')]
+    assert [k['subsample'] for k in called] == [0, 0]
+
+
+def test_colours_are_reused_if_fewer_than_groups(run_dir, monkeypatch):
+    called = _record_coverage(monkeypatch)
+    _viz(run_dir, 'cov_cycle', ['--range', 'gene', 'MSTRG.1', '--track', 'coverage'] + _two_groups() + ['--colors', 'red'])
+    assert [matplotlib.colors.to_rgba(k['color_cov']) for k in called] == [matplotlib.colors.to_rgba('red')] * 2
+
+
+def test_invalid_colour(run_dir, capsys):
+    with pytest.raises(SystemExit):
+        _viz(run_dir, 'x', ['--range', 'gene', 'MSTRG.1', '--track', 'splicegraph', '--colors', 'notacolour'])
+    assert "'notacolour' is not a valid colour" in capsys.readouterr().err
+
+
+def test_segments_track_uses_colour_option(run_dir, monkeypatch):
+    called = []
+    orig = spladder_viz.cov_from_segments
+    def _wrapped(*args, **kwargs):
+        called.append(kwargs.get('colors'))
+        return orig(*args, **kwargs)
+    monkeypatch.setattr(spladder_viz, 'cov_from_segments', _wrapped)
+    _viz(run_dir, 'seg_col', ['--range', 'gene', 'MSTRG.1', '--track', 'segments'] + _two_groups() + ['--colors', 'red', 'blue'])
+    assert [matplotlib.colors.to_rgba(c) for c in called[0]] == [matplotlib.colors.to_rgba('red'), matplotlib.colors.to_rgba('blue')]
+
+
+def test_d3_output(run_dir):
+    pytest.importorskip('mpld3')
+    spladder_main.main(['spladder', 'viz', '-o', run_dir, '-O', 'd3plot', '-f', 'd3',
+                        '--range', 'gene', 'MSTRG.1', '--track', 'splicegraph', '--track', 'coverage', _bam(1)])
+    fn = os.path.join(run_dir, 'plots', 'd3plot.html')
+    assert os.path.exists(fn) and 'mpld3' in open(fn).read()

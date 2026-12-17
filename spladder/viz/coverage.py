@@ -188,20 +188,26 @@ def heatmap_from_bam(chrm, start, stop, files, subsample = 0, verbose = False,
 
 def cov_from_segments(gene, seg_counts, edge_counts, edge_idx, size_factors, ax, sample_idx=None,
                       log=False, cmap_seg=None, cmap_edg=None, xlim=None, grid=False,
-                      order='C', labels=None):
+                      order='C', labels=None, colors=None):
     """This function takes a gene and its corresponding segment and edge counts to
     produce a coverage overview plot. sample_idx is a list of sample index groups
-    (default: all samples as one group); labels optionally names the groups in a legend."""
+    (default: all samples as one group); labels optionally names the groups in a legend.
+    colors gives the colours of the groups (reused if there are more groups); without
+    it, cmap_seg and cmap_edg are used (default: tab10, in order)."""
 
     if sample_idx is None:
         sample_idx = [np.arange(seg_counts.shape[1])]
 
-    norm = plt.Normalize(0, len(sample_idx))
-
     if cmap_seg is None:
-        cmap_seg = plt.get_cmap('tab10') 
+        cmap_seg = plt.get_cmap('tab10')
     if cmap_edg is None:
         cmap_edg = plt.get_cmap('tab10')
+    if colors:
+        seg_color = lambda c: colors[c % len(colors)]
+        edg_color = seg_color
+    else:
+        seg_color = lambda c: cmap_seg(c % cmap_seg.N)
+        edg_color = lambda c: cmap_edg(c % cmap_edg.N)
 
     ymax = 0
     ### iterate over segments
@@ -218,13 +224,13 @@ def cov_from_segments(gene, seg_counts, edge_counts, edge_idx, size_factors, ax,
             label = labels[c] if (labels is not None and j == 0) else None
             ### plot segment over all samples (including uncertainty region)
             if counts.shape[0] == 1:
-                ax.plot(s, [counts[0], counts[0]], '-', color=cmap_seg(norm(c)), linewidth=1, label=label)
+                ax.plot(s, [counts[0], counts[0]], '-', color=seg_color(c), linewidth=1, label=label)
                 ymax = max(ymax, counts[0])
             elif counts.shape[0] > 1:
                 stderr = spst.sem(counts)
                 mean = np.mean(counts)
-                ax.fill_between(s, mean-stderr, mean+stderr, color=cmap_seg(norm(c)), alpha=0.2, edgecolor='none', linewidth=0)
-                ax.plot(s, [mean, mean], '-', color=cmap_seg(norm(c)), linewidth=0.5, label=label)
+                ax.fill_between(s, mean-stderr, mean+stderr, color=seg_color(c), alpha=0.2, edgecolor='none', linewidth=0)
+                ax.plot(s, [mean, mean], '-', color=seg_color(c), linewidth=0.5, label=label)
                 ymax = max(ymax, mean + stderr)
 
     ### iterate over intron edges
@@ -239,7 +245,7 @@ def cov_from_segments(gene, seg_counts, edge_counts, edge_idx, size_factors, ax,
                 counts = np.log10(counts + 1)
 
             if counts.shape[0] > 0:
-                add_intron_patch2(ax, gene.segmentgraph.segments[1, s], gene.segmentgraph.segments[0, t], np.mean(counts), color=cmap_edg(norm(c)))
+                add_intron_patch2(ax, gene.segmentgraph.segments[1, s], gene.segmentgraph.segments[0, t], np.mean(counts), color=edg_color(c))
                 ymax = max(ymax, np.mean(counts))
 
     if xlim is not None:

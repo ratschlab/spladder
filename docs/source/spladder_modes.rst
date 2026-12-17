@@ -738,6 +738,28 @@ Please note that when using the special plotting mode ``--test`` and providing a
 ``--testdir`` (see below), the plots are not placed in the SplAdder output directory but in the
 given test directory.
 
+With ``--format d3``, the plot is written as an interactive HTML page (zoom with the mouse). This
+needs the Python package ``mpld3``, which is not installed with SplAdder (``pip install mpld3``).
+
+Plot size and colours
+^^^^^^^^^^^^^^^^^^^^^
+
+The plot is 15 inches wide, and each track is 3 inches high. Both can be changed with ``--width``
+and ``--track-height`` (in inches)::
+
+    spladder viz ... --width 8 --track-height 2 ...
+
+The sample groups of coverage and segments tracks are drawn in the colours of the Matplotlib
+colour map ``tab10`` (blue, orange, green, ...). Other colours can be given with ``--colors``, as
+Matplotlib colour names or hex codes, one per group. If there are more groups than colours, the
+colours are reused::
+
+    spladder viz ... --track coverage A:a1.bam,a2.bam B:b1.bam,b2.bam --colors darkred '#1f77b4' ...
+
+For coverage tracks, SplAdder reads at most 5 alignment files per group, chosen randomly (with a
+fixed seed, so repeated calls use the same files). ``--subsample N`` changes this number;
+``--subsample 0`` reads all files of a group.
+
 Plotting test results
 ^^^^^^^^^^^^^^^^^^^^^
 
